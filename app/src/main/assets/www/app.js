@@ -14,8 +14,9 @@ window.fromApp = (event, d) => {
   if (event === 'unsure') { unsure.push(d.file); askUnsure(); }
   if (event === 'crashed') crashed(d.id);
   if (event === 'nanoProgress') showNano(d);
-  if (event === 'hidden') quiet();
-  if (event === 'shown') { if (screen === 'work') $('source').play().catch(() => {}); if (screen === 'take') playing()?.play().catch(() => {}); }
+  if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && t.id !== job?.id) openTake(t); }
+  if (event === 'hidden') { away = true; quiet(); }
+  if (event === 'shown') { away = false; checkNano().then(askLater); if (screen === 'work') play($('source')); if (screen === 'take') play(playing()); }
 };
 for (const [k, v] of Object.entries(JSON.parse(App.colours()))) document.documentElement.style.setProperty('--' + k, v);
 
@@ -34,13 +35,16 @@ function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); 
 // ---------- Moving between screens ----------
 let screen = 'home', open = null;
 const playing = () => open && $('pager').children[open.i]?.querySelector('video');
+/** Whether the person has left the app. A take carries on being made, but nothing may start playing. */
+let away = false;
+const play = v => { if (!away) v?.play().catch(() => {}); };
 /** Pauses everything. Hiding a video doesn't stop its sound. */
 const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
   screen = s; quiet();
   for (const k of ['home', 'work', 'take']) $(k).hidden = k !== s;
   if (s === 'home') { open = null; clearPager(); drawHome(); }
-  if (s === 'work') $('source').play().catch(() => {});
+  if (s === 'work') play($('source'));
 }
 let answer = null;
 /** Asks a question. Gives true or false for a button, or null if it was dismissed, which must never do anything final. */
@@ -142,6 +146,59 @@ const cell = (id, it) => { const c = el('button', 'cell', '<img alt="">' + (it.t
 function progress(p, text) {
   if (p != null) document.querySelectorAll('.bar i').forEach(i => i.style.width = p * 100 + '%');
   $('step').textContent = $('nowText').textContent = text;
+  App.progress(p == null ? -1 : Math.round(p * 100), text);
+}
+const LATER = 'it only works with the app on screen';
+/** Shows Nano some photos (as data URLs). `v` is its verdict, or null with why in `says`. */
+async function askNano(photos) {
+  let why = '';
+  // If it can't take them all, it may manage the best three.
+  for (const some of photos.length > 3 ? [photos, photos.slice(0, 3)] : [photos]) {
+    // Android only lets Nano run for the app on screen.
+    if (away) return { v: null, says: LATER };
+    const says = await ask('nanoAsk', some.map(p => p.slice(p.indexOf(',') + 1)).join('|'), JUDGE_PROMPT(some.length)), v = says[0] === '!' ? null : readVerdict(says, some.length);
+    console.log('Nano:', says.slice(0, 200));
+    if (v) return { v, says: '' };
+    why = says[0] === '!' ? says.slice(1) : 'its answer made no sense';
+    if (why === LATER || /too long/.test(why)) break;
+  }
+  return { v: null, says: why };
+}
+let asking = '';
+/** Takes made while the app was off screen have Nano's choice waiting (`later`). Asks for them once it's back. */
+async function askLater() {
+  if (asking || away || job || nano !== 'ready') return;
+  const t = list().find(t => t.done && t.later), shots = t?.items.filter(i => i.kind === 'best');
+  if (!t) return;
+  asking = t.id; if (open?.t.id === t.id) showBy();
+  let r = { v: null, says: 'the photos couldn’t be opened' };
+  try { if (shots.length > 1) r = await askNano(await Promise.all(shots.map(i => small(url(t.id, i.name))))); } catch (e) { console.warn('later', e); }
+  // Not under someone's fingers: a new order would restart the clip they're watching or lose what they've selected.
+  const busy = () => open?.t.id === t.id && (picked || open.t.items[open.i]?.type === 'video');
+  while (r.v && busy()) await new Promise(r => setTimeout(r, 500));
+  asking = '';
+  // Things may have been saved or deleted meanwhile, so start from how the take is now.
+  const now = open?.t.id === t.id ? open.t : list().find(x => x.id === t.id);
+  if (now && r.says !== LATER) {
+    now.later = false; now.nanoSays = shots.length > 1 ? r.says : '';
+    if (r.v) {
+      const seen = open?.t === now ? now.items[open.i] : null, left = now.items.filter(i => i.kind === 'best');
+      const place = i => { const n = shots.findIndex(s => s.name === i.name); return n === r.v.best ? -1 : r.v.bad.includes(n) ? 100 + n : n; };
+      left.sort((a, b) => place(a) - place(b)).forEach((i, n) => { i.title = n ? 'Best shot' : 'Top pick'; if (n) delete i.best; else i.best = true; });
+      now.items = [...left, ...now.items.filter(i => i.kind !== 'best')];
+      now.nano = left[0]?.name === shots[r.v.best].name; now.title = now.title || r.v.title;
+      if (seen) openTake(now, now.items.indexOf(seen));
+    }
+    App.writeMeta(now.id, JSON.stringify(now));
+    if (open?.t === now) showBy(); else if (screen === 'home') drawHome();
+  }
+  if (r.says !== LATER) askLater();
+}
+/** A photo made small enough for Nano. */
+async function small(src) {
+  const img = await createImageBitmap(await (await fetch(src)).blob()), k = Math.min(1, 640 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); img.close();
+  return c.toDataURL('image/jpeg', 0.85);
 }
 async function work(front) {
   if (job || !queue.length) return;
@@ -155,24 +212,14 @@ async function work(front) {
   try {
     writeMeta(job);
     const blob = await (await fetch(url(id, original.name))).blob();
-    $('source').src = src = URL.createObjectURL(blob); if (screen === 'work') $('source').play().catch(() => {});
+    $('source').src = src = URL.createObjectURL(blob); if (screen === 'work') play($('source'));
     // Nano may still be starting up, or may have arrived since. Don't wait long for it.
     if (nano !== 'ready') await Promise.race([checkNano(), new Promise(r => setTimeout(r, 3000))]);
     if (nano === 'ready') App.nanoWarm();
     let nanoSays = '';
     const r = await makeTake(blob, {
       progress, light: !!t.light, skip: [...off], music: !off.has('music'), taken: t.taken,
-      judge: nano === 'ready' ? async photos => {
-        // If it can't take them all, it may manage the best three.
-        for (const some of photos.length > 3 ? [photos, photos.slice(0, 3)] : [photos]) {
-          const says = await ask('nanoAsk', some.map(p => p.slice(p.indexOf(',') + 1)).join('|'), JUDGE_PROMPT(some.length)), v = says[0] === '!' ? null : readVerdict(says, some.length);
-          console.log('Nano:', says.slice(0, 200));
-          if (v) return v;
-          nanoSays = says[0] === '!' ? says.slice(1) : 'its answer made no sense';
-          if (/too long/.test(nanoSays)) break;
-        }
-        return null;
-      } : null,
+      judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
         const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best };
         await write(id, item.name, it.blob); await write(id, item.thumb, it.thumb);
@@ -181,8 +228,9 @@ async function work(front) {
       },
     });
     if (job.items.length < 2) throw new Error('nothing');
-    Object.assign(job, { title: r.title, nano: r.judged, nanoSays, hdr: r.hdr, done: true }); writeMeta(job);
+    Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, hdr: r.hdr, done: true }); writeMeta(job);
     const done = job; job = null;
+    App.ended(id, 'Your take is ready');
     if (r.failed.length) toast("Some items couldn't be made on this phone");
     if (screen === 'work' && !queue.length) openTake(done); else if (!r.failed.length) toast('Your take is ready');
   } catch (e) {
@@ -192,16 +240,24 @@ async function work(front) {
     // A video that's also in the gallery needn't stay here with nothing to show. A recording always stays.
     if (t.items.length < 2 && !t.camera) App.remove(id);
     else { t.why = why; App.writeMeta(id, JSON.stringify(t)); }
-    if (m !== 'stopped') toast(why);
+    if (m !== 'stopped') { toast(why); App.ended(id, why); }
     if (screen === 'work' && !queue.length) show('home');
   }
-  App.working(''); showNow(); $('source').removeAttribute('src'); $('source').load(); if (src) URL.revokeObjectURL(src);
+  // With another one waiting, it goes straight on: Android won't let the work start again from the background.
+  if (!queue.length) App.working('');
+  showNow(); $('source').removeAttribute('src'); $('source').load(); if (src) URL.revokeObjectURL(src);
   if (screen === 'home') drawHome();
-  work(screen === 'work');
+  work(screen === 'work'); askLater();
 }
 $('stop').onclick = async () => { if (await confirm('Stop making this take? What’s finished so far is kept.', 'Carry on', 'Stop')) { $('stop').disabled = true; $('step').textContent = 'Stopping'; stop(); } };
 
 // ---------- Looking at a take ----------
+/** Under the top pick: who chose it. */
+function showBy() {
+  const { t, i } = open;
+  $('by').textContent = !t.items[i]?.best ? '' : asking === t.id ? 'Asking Gemini Nano for its favourite' : t.nano ? 'Chosen by Gemini Nano'
+    : t.later ? 'Gemini Nano hasn’t looked at these yet' : t.nanoSays ? 'Gemini Nano didn’t help: ' + t.nanoSays : '';
+}
 function openTake(t, at = 0) {
   show('take'); pick(null); open = { t, i: -1 };
   $('takeTitle').textContent = t.title || when(t.created);
@@ -214,11 +270,11 @@ function turn(i) {
   if (!open || i === open.i || !open.t.items[i]) return;
   open.i = i; const { t } = open, pages = $('pager').children;
   $('label').textContent = t.items[i].title; $('keep').hidden = t.items[i].kind !== 'original';
-  $('by').textContent = !t.items[i].best ? '' : t.nano ? 'Chosen by Gemini Nano' : t.nanoSays ? 'Gemini Nano didn’t help: ' + t.nanoSays : '';
+  showBy();
   [...$('film').children].forEach((c, k) => c.setAttribute('aria-current', k === i));
   $('film').children[i].scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   t.items.forEach((it, k) => Math.abs(k - i) <= 1 ? fill(pages[k], t, it, k) : empty(pages[k]));
-  for (const p of pages) { const v = p.querySelector('video'); if (v) p === pages[i] ? (v.currentTime = 0, v.play().catch(() => {})) : v.pause(); }
+  for (const p of pages) { const v = p.querySelector('video'); if (v) p === pages[i] ? (v.currentTime = 0, play(v)) : v.pause(); }
 }
 const clearPager = () => { [...$('pager').children].forEach(empty); $('pager').replaceChildren(); };
 $('finish').onclick = () => { const { t } = open; show('home'); add(t); };
@@ -230,7 +286,7 @@ async function fill(p, t, it, k) {
   const src = URL.createObjectURL(await (await fetch(url(t.id, it.name))).blob());
   if (!p.dataset.on || !p.isConnected) return URL.revokeObjectURL(src);
   const v = el('video'); p.dataset.src = src; v.src = src; v.loop = it.kind !== 'original'; v.playsInline = true; v.controls = it.kind === 'original'; v.setAttribute('aria-label', it.title);
-  p.replaceChildren(v); if (open?.i === k) v.play().catch(() => {});
+  p.replaceChildren(v); if (open?.i === k) play(v);
 }
 $('pager').onscroll = () => turn(Math.round($('pager').scrollLeft / $('pager').clientWidth));
 addEventListener('resize', () => { if (open) $('pager').scrollLeft = open.i * $('pager').clientWidth; });
@@ -300,5 +356,5 @@ $('ask').onclose = () => { if (!$('ask').open) answer?.(null); };
 
 show('home');
 if (!window.VideoEncoder || !window.VideoDecoder) toast('Update "Android System WebView" in the Play Store, then reopen this app.');
-App.ready(); checkNano();
+App.ready(); checkNano().then(askLater);
 setTimeout(() => { if (!job) loadAI().catch(e => console.warn('AI', e)); }, 600);

@@ -29,6 +29,7 @@ Not tested anywhere, so suspect these first:
 - `music.js`: composes the highlight music. `highlights` cuts to its beat.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
+- `Work.kt`: the background service and its notifications.
 - `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them.
 - A take is a folder, `files/takes/<id>/`: the original, the items, `-t.jpg` thumbnails and `take.json`. `take.json` exists
   from the moment the video is in, with `done: false` until everything is made. No `take.json` means a half-copied video.
@@ -52,6 +53,11 @@ Not tested anywhere, so suspect these first:
   each frame's own time (`slowPlan`), because phones change frame rate with the light.
 - **Dismissing a question never deletes anything**: `confirm` gives null then, and only a tapped button counts.
 - **Each job fails alone**: one clip that can't be made doesn't lose the rest.
+- **`Work.kt` only keeps the app alive.** The making happens in the page, which belongs to the activity, so swiping the app
+  away still ends it. `Page` hides from the WebView that it's off screen while it's busy, or its timers slow to a crawl.
+  The service can only start while the app is on screen, so the page calls `working('')` only when nothing is queued.
+- **Nano can't run off screen**: Android blocks it, service or not. Such a take is marked `later`, and `askLater` asks when
+  the app is next on screen. It only reorders the best shots then; nothing is deleted, as some may have been saved.
 - **Nano is optional everywhere**: 30 s limit, and any odd reply is ignored in favour of our own scoring.
 - Boomerang frames are all held in memory, so they stay at about 720p.
 
@@ -79,6 +85,7 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 - The debug build allows `chrome://inspect` and `run-as`.
 
 ## Building and releasing
+- Running the workflow by hand on another branch builds and tests it without publishing.
 - Every push to `main` builds, runs `ci/try.sh` on an emulator (about 10 to 20 minutes) and **publishes a release** if it
   passes. Put `[skip ci]` in the commit message for changes to notes only.
 - The version is the GitHub run number, so each release installs over the last. A local build is always version 1 and

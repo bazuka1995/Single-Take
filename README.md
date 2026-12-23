@@ -6,7 +6,7 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 ## Getting a video in
 - **Record** opens the phone's own camera (up to 15 seconds).
 - **Choose video** picks one you already have.
-- **Share** a video to Single Take from Google Photos or any other app.
+- **Share** one or more videos to Single Take from Google Photos or any other app.
 
 ## What comes out
 - **Best shots** (3 to 6): sharp, well exposed frames that differ from each other. With people in view it looks for open eyes, smiles and faces turned to the camera. The top pick gets a crown.
@@ -21,7 +21,7 @@ The button at the top of the home screen chooses what to make, and turns the mus
 
 Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
 
-Keep the app open while it works. If it gets closed, the take is marked *Not finished*: open it and tap *Try again*.
+You can leave the app or lock the phone while it works: a notification shows how far it is, and tells you when it's ready. Gemini Nano only works with the app on screen, so it makes its choice when you come back. Swiping the app away stops it. If that happens, the take is marked *Not finished*: open it and tap *Try again*.
 
 ## Gemini Nano
 On phones where AICore offers the ML Kit Prompt API (such as Pixel 9 and newer), Gemini Nano looks at the finalists, chooses the top pick, drops weak ones and names the take. Without it the app's own scoring decides. The top pick says when Nano chose it, or why it couldn't.

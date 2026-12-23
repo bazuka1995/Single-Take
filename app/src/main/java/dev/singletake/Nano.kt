@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.prompt.Content
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.generateContentRequest
@@ -59,7 +60,9 @@ object Nano {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        Log.w("SingleTake", "Nano", e); "!" + (e.message ?: e.javaClass.simpleName).take(120)
+        Log.w("SingleTake", "Nano", e)
+        if (e is GenAiException && e.errorCode == GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED) "!it only works with the app on screen"
+        else "!" + (e.message ?: e.javaClass.simpleName).take(120)
     }
 
     private suspend fun <T> quietly(other: T, block: suspend () -> T): T = try {

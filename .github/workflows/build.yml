@@ -54,6 +54,7 @@ jobs:
         with: { name: tryout, path: tryout }
   release:
     needs: try-it
+    if: github.ref == 'refs/heads/main' # Another branch can be tried out by hand without publishing it.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

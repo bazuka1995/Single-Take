@@ -1,4 +1,5 @@
 <resources>
+    <color name="notify">#5B4BC4</color>
     <color name="bg">#FBF8FF</color>
     <style name="App" parent="android:Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@color/bg</item></style>
 </resources>

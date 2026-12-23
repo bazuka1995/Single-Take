@@ -1,9 +1,12 @@
 package dev.singletake
 
 import android.annotation.SuppressLint
+import android.Manifest
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -14,6 +17,7 @@ import android.util.Base64
 import android.util.Log
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
@@ -51,10 +55,20 @@ private const val MAX_BYTES = 1_500_000_000L
 /** Recordings being brought in now. Outlives the screen, which Android may recreate meanwhile. */
 private val copying: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+/** A page that isn't told it's out of sight while it's [busy], or its timers slow to a crawl and the work with them. */
+@SuppressLint("ViewConstructor")
+private class Page(context: Context) : WebView(context) {
+    private var seen = View.VISIBLE
+    var busy = false
+        set(on) { field = on; super.onWindowVisibilityChanged(if (on) View.VISIBLE else seen) }
+
+    override fun onWindowVisibilityChanged(visibility: Int) { seen = visibility; super.onWindowVisibilityChanged(if (busy) View.VISIBLE else visibility) }
+}
+
 class MainActivity : ComponentActivity() {
     private val scope: CoroutineScope = MainScope()
     private val takes by lazy { Takes(applicationContext) }
-    private lateinit var web: WebView
+    private lateinit var web: Page
     private var ready = false
     private val waiting = ArrayDeque<String>()
     private val recordings by lazy { File(filesDir, "camera").apply { mkdirs() } }
@@ -62,8 +76,13 @@ class MainActivity : ComponentActivity() {
     private var capture: File? = null
     /** The take being made, so it can be named if the page crashes. */
     @Volatile private var working = ""
+    /** Videos being copied in, and whether one is on its way to the page, which hasn't said yet that it's working on it. */
+    private var copies = 0
+    private var handed = false
+    private var shown = false
 
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::importVideo) }
+    private val mayNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) Work.progress(this, -1, "Making your take", now = true) }
     private val camera = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val file = capture; capture = null
         val elsewhere = result.data?.data
@@ -97,7 +116,8 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun startPage() {
         ready = false
-        web = WebView(this).apply {
+        web = Page(this).apply {
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -128,9 +148,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) } }
 
-    override fun onStart() { super.onStart(); send("shown", JSONObject()) }
+    override fun onStart() { super.onStart(); shown = true; send("shown", JSONObject()) }
 
-    override fun onStop() { send("hidden", JSONObject()); super.onStop() }
+    override fun onStop() { shown = false; send("hidden", JSONObject()); super.onStop() }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -139,13 +159,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); take(intent) }
 
-    override fun onDestroy() { scope.cancel(); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { scope.cancel(); Work.stop(this); web.destroy(); super.onDestroy() }
 
-    /** A video shared to the app. */
+    /** Whether there's work that should carry on when the person leaves the app. */
+    private fun keepGoing() {
+        val busy = copies > 0 || handed || working != ""
+        web.busy = busy
+        window.run { if (working != "") addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        if (!busy) return Work.stop(this)
+        Work.start(this)
+        val asked = getPreferences(MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 && shown && !asked.getBoolean("notify", false) && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            asked.edit().putBoolean("notify", true).apply()
+            mayNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    /** Videos shared to the app, or a tap on "Your take is ready". */
     private fun take(intent: Intent) {
-        if (intent.action != Intent.ACTION_SEND) return
-        // Reopening from Recents replays the share; it has already been handled.
+        // Reopening from Recents replays these; they have already been handled.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        intent.getStringExtra("open")?.let { send("open", JSONObject().put("id", it)) }
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE)
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull().forEach(::importVideo)
+        if (intent.action != Intent.ACTION_SEND) return
         IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::importVideo)
         val test = intent.getStringExtra("testFile")
         if (BuildConfig.DEBUG && test != null) {
@@ -172,6 +209,7 @@ class MainActivity : ComponentActivity() {
     private fun bringIn(ext: String, recording: File? = null, open: () -> InputStream) {
         send("opening", JSONObject())
         recording?.let { copying.add(it.name) }
+        copies++; keepGoing()
         scope.launch {
             try {
                 val take = withContext(Dispatchers.IO) {
@@ -186,12 +224,13 @@ class MainActivity : ComponentActivity() {
                     } else if (takes.file(id, item.getString("name")).length() > MAX_BYTES) { takes.delete(id); error("too long") }
                     take
                 }
+                handed = true
                 send("video", take)
             } catch (e: Exception) {
                 Log.w("SingleTake", "import", e)
                 val full = generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
                 problem(if (e.message == "too long") "That video is too big. Trim it first." else if (full) "Your phone is out of space." else "That video couldn't be opened.")
-            } finally { recording?.let { copying.remove(it.name) } }
+            } finally { recording?.let { copying.remove(it.name) }; copies--; if (!isDestroyed) keepGoing() }
         }
     }
 
@@ -253,11 +292,15 @@ class MainActivity : ComponentActivity() {
                 reply(call, names.split(',').filter { n -> runCatching { takes.saveToGallery(id, n, taken.toLong()) }.onFailure { Log.w("SingleTake", "save", it) }.isSuccess }.joinToString(","))
             }
         }
-        /** The take being made, or "" when there's nothing to do. The screen stays on meanwhile. */
+        /** The take being made, or "" when there's nothing left to do. The screen stays on meanwhile. */
         @JavascriptInterface fun working(id: String) = runOnUiThread {
-            working = id
-            window.run { if (id != "") addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            working = id; if (id != "") handed = false
+            keepGoing()
         }
+        /** How far the take is, from 0 to 100, or -1 for no change. */
+        @JavascriptInterface fun progress(percent: Int, text: String) = runOnUiThread { Work.progress(this@MainActivity, percent, text) }
+        /** A take came to an end. Someone who has left the app is told. */
+        @JavascriptInterface fun ended(id: String, title: String) = runOnUiThread { if (!shown) Work.ended(this@MainActivity, id, title) }
         @JavascriptInterface fun nanoStatus(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.status()) } }
         @JavascriptInterface fun nanoDownload(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.download { got, of -> send("nanoProgress", JSONObject().put("got", got).put("of", of)) }) } }
         @JavascriptInterface fun nanoWarm() { scope.launch(Dispatchers.IO) { Nano.warm() } }
@@ -287,9 +330,10 @@ class MainActivity : ComponentActivity() {
             (view.parent as? ViewGroup)?.removeView(view)
             view.destroy()
             if (view === web) {
-                val id = working; working = ""
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val id = working; working = ""; handed = false
                 startPage()
+                keepGoing()
+                if (id != "" && !shown) Work.ended(this@MainActivity, id, "That take was too much for your phone")
                 send("crashed", JSONObject().put("id", id))
                 offerRecordings()
             }

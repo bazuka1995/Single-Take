@@ -3,6 +3,8 @@
 P=dev.singletake; D=/sdcard/Android/data/$P/files; mkdir -p tryout
 shot() { adb exec-out screencap -p > "tryout/$1.png"; }
 adb install -r out/debug.apk || exit 1
+adb shell pm grant $P android.permission.POST_NOTIFICATIONS
+adb shell cmd package query-activities --brief -a android.intent.action.SEND_MULTIPLE -t 'video/*' | grep -q $P || { echo "Missing: sharing several videos"; exit 1; }
 adb logcat -c
 adb shell settings put global hide_error_dialogs 1 # Slow emulators show "Pixel Launcher isn't responding" over the app.
 adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
@@ -16,13 +18,20 @@ adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; sleep 12;
 adb shell run-as $P sh -c '"cat files/takes/*/take.json"' | grep -q '"done":false' || { echo "Missing: the closed take"; exit 1; }
 adb shell am force-stop $P; adb shell run-as $P rm -r files/takes
 adb shell am start -W -n $P/.MainActivity; sleep 5; send
+# The take has to be finished with the app off screen and the phone locked.
+sleep 25; shot 2-working; adb shell input keyevent HOME; sleep 3
+adb shell cmd statusbar expand-notifications; sleep 3; shot 2b-away; adb shell cmd statusbar collapse
+adb shell dumpsys activity services $P | grep -q 'isForeground=true' || { echo "Missing: the background service"; adb logcat -d -s SingleTake; exit 1; }
+adb shell input keyevent SLEEP
 for i in $(seq 1 110); do
   sleep 10
-  [ "$i" = 6 ] && shot 2-working
   T=$(adb shell run-as $P sh -c '"cat files/takes/*/take.json"' 2>/dev/null)
   echo "$T" | grep -q '"done":true' && break
 done
-sleep 4; shot 3-take
+echo "Finished off screen after about $((i * 10)) s: $(echo "$T" | grep -c '"done":true')"
+sleep 4; adb shell dumpsys notification --noredact | grep -q 'Your take is ready' || { echo "Missing: the notification that it's ready"; exit 1; }
+adb shell dumpsys activity services $P | grep -q 'isForeground=true' && { echo "Missing: the end of the background service"; exit 1; }
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell am start -W -n $P/.MainActivity; sleep 5; shot 3-take
 tap() { # Taps a button by its text.
   local at n # The first look often misses what's inside a web page, so look again.
   for n in 1 2 3 4; do
@@ -35,8 +44,10 @@ tap() { # Taps a button by its text.
 tap "Save all"; sleep 12; shot 4-saved
 SAVED=$(gallery)
 echo "Saved to gallery: $SAVED"
+CLIPS=$(adb shell content query --uri content://media/external/video/media --projection _display_name:is_pending | grep SingleTake_ | grep -c is_pending=0)
+echo "Clips the gallery lists: $CLIPS"; [ "$CLIPS" -ge 4 ] || { echo "Missing: clips in the gallery"; exit 1; }
 tap "Share"; sleep 5; shot 5-share; adb shell input keyevent BACK
-for f in 0-closed 1-home 2-working 3-take 4-saved 5-share; do ffmpeg -v error -y -i tryout/$f.png -vf scale=360:-2 -q:v 6 tryout/$f.jpg; echo "SHOT $f $(base64 -w0 tryout/$f.jpg)"; done
+for f in 0-closed 1-home 2-working 2b-away 3-take 4-saved 5-share; do ffmpeg -v error -y -i tryout/$f.png -vf scale=360:-2 -q:v 6 tryout/$f.jpg; echo "SHOT $f $(base64 -w0 tryout/$f.jpg)"; done
 adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime chromium cr_MediaCodecBridge > tryout/log.txt
 echo "$T" > tryout/take.json
 ID=$(echo "$T" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
