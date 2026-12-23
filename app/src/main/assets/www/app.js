@@ -87,6 +87,8 @@ function drawHome() {
 }
 $('record').onclick = () => App.record();
 $('pick').onclick = () => App.pick();
+$('both').onclick = () => App.recordBoth();
+$('both').hidden = !App.hasBoth();
 const KINDS = [['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang'], ['slow', 'Slow motion'], ['fast', 'Fast forward']];
 /** The kinds that are switched off. */
 const off = new Set((() => { try { return JSON.parse(localStorage.off || '[]'); } catch { return []; } })());

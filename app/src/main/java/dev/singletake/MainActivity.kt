@@ -51,6 +51,7 @@ import java.io.InputStream
 
 private const val HOST = "singletake.local"
 private const val MAX_BYTES = 1_500_000_000L
+private const val WIDE = "wide.mp4"
 
 /** Recordings being brought in now. Outlives the screen, which Android may recreate meanwhile. */
 private val copying: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
@@ -80,8 +81,23 @@ class MainActivity : ComponentActivity() {
     private var copies = 0
     private var handed = false
     private var shown = false
+    /** The two-lens camera is open. What it recorded comes back as a result, so it isn't to be asked about as well. */
+    private var filming = false
+    /** What to do once the camera may be used. */
+    private var allowed: (() -> Unit)? = null
 
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::importVideo) }
+    private val mayFilm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val then = allowed; allowed = null
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) then?.invoke()
+        else problem("Recording needs the camera. Allow it for Single Take in your phone's settings.")
+    }
+    private val twoLenses = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        filming = false
+        val name = result.data?.getStringExtra("file")
+        if (name != null) useRecording(File(recordings, File(name).name))
+        result.data?.getStringExtra("problem")?.let(::problem)
+    }
     private val mayNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) Work.progress(this, -1, "Making your take", now = true) }
     private val camera = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val file = capture; capture = null
@@ -101,8 +117,9 @@ class MainActivity : ComponentActivity() {
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debug)
         capture = savedInstanceState?.getString("capture")?.let { File(recordings, it) }
+        filming = savedInstanceState?.getBoolean("filming") == true
         startPage()
-        offerRecordings()
+        if (!filming) offerRecordings()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 web.evaluateJavascript("window.goBack ? window.goBack() : false") { if (it != "true") moveTaskToBack(true) }
@@ -146,7 +163,7 @@ class MainActivity : ComponentActivity() {
     private fun offerRecordings() = recordings.listFiles().orEmpty().filter { it.name != capture?.name && it.name !in copying }
         .forEach { if (it.length() > 0) send("unsure", JSONObject().put("file", it.name)) else it.delete() }
 
-    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) } }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) }; outState.putBoolean("filming", filming) }
 
     override fun onStart() { super.onStart(); shown = true; send("shown", JSONObject()) }
 
@@ -185,6 +202,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action != Intent.ACTION_SEND) return
         IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::importVideo)
         val test = intent.getStringExtra("testFile")
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("testLenses", false)) filmBoth(pretend = true)
         if (BuildConfig.DEBUG && test != null) {
             // Goes the way a finished recording does.
             val file = File(recordings, "recording-test.mp4")
@@ -220,6 +238,7 @@ class MainActivity : ComponentActivity() {
                         runCatching { takes.saveToGallery(id, item.getString("name"), take.getLong("taken")) }
                             .onSuccess { item.put("saved", true); takes.writeMeta(id, take.toString()) }
                             .onFailure { Log.w("SingleTake", "gallery", it) }
+                        pair(recording).takeIf { it.exists() }?.let { addWide(take, it) }
                         recording.delete()
                     } else if (takes.file(id, item.getString("name")).length() > MAX_BYTES) { takes.delete(id); error("too long") }
                     take
@@ -234,7 +253,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun record() {
+    /** The same moment through the wide-angle lens, if the recording was made with both. */
+    private fun pair(recording: File) = File(File(filesDir, "lenses"), recording.name)
+
+    /** Keeps the wide-angle recording with its take, and in the gallery like the other. */
+    private fun addWide(take: JSONObject, wide: File) {
+        val id = take.getString("id")
+        if (!wide.renameTo(takes.file(id, WIDE))) return Log.w("SingleTake", "the wide video couldn't be moved").let {}
+        val saved = runCatching { takes.saveToGallery(id, WIDE, take.getLong("taken")) }.onFailure { Log.w("SingleTake", "gallery", it) }.isSuccess
+        take.put("wide", JSONObject().put("name", WIDE).put("saved", saved)); takes.writeMeta(id, take.toString())
+    }
+
+    /** Runs [then] with the camera allowed. Having the permission in the manifest at all means even the camera app needs it. */
+    private fun withCamera(vararg also: String, then: () -> Unit) {
+        val missing = (listOf(Manifest.permission.CAMERA) + also).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (Manifest.permission.CAMERA !in missing && getPreferences(MODE_PRIVATE).getBoolean("sound", false) || missing.isEmpty()) return then()
+        if (also.isNotEmpty()) getPreferences(MODE_PRIVATE).edit().putBoolean("sound", true).apply() // Without the microphone it's silent. Ask once.
+        allowed = then; mayFilm.launch(missing.toTypedArray())
+    }
+
+    private fun filmBoth(pretend: Boolean = false) = withCamera(Manifest.permission.RECORD_AUDIO) {
+        filming = true
+        twoLenses.launch(Intent(this, LensActivity::class.java).putExtra("pretend", pretend))
+    }
+
+    private fun record() = withCamera {
         val file = File(recordings, "recording-${System.currentTimeMillis()}.mp4").apply { createNewFile() }
         capture = file
         val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
@@ -271,6 +314,9 @@ class MainActivity : ComponentActivity() {
             while (waiting.isNotEmpty()) web.evaluateJavascript(waiting.removeFirst(), null)
         }
         @JavascriptInterface fun record() = runOnUiThread { this@MainActivity.record() }
+        @JavascriptInterface fun recordBoth() = runOnUiThread { filmBoth() }
+        /** Whether this phone can film with two rear lenses at once. */
+        @JavascriptInterface fun hasBoth(): Boolean = Lenses.find(this@MainActivity) != null
         @JavascriptInterface fun pick() = runOnUiThread { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
         @JavascriptInterface fun list(): String = takes.list()
         @JavascriptInterface fun remove(id: String) = takes.delete(id)
@@ -284,7 +330,7 @@ class MainActivity : ComponentActivity() {
         /** Whether to keep a recording the camera handed back without saying it was wanted. */
         @JavascriptInterface fun recording(name: String, use: Boolean) = runOnUiThread {
             val file = File(recordings, File(name).name)
-            if (use) useRecording(file) else file.delete()
+            if (use) useRecording(file) else { file.delete(); pair(file).delete() }
         }
         /** Replies with the names that reached the gallery. */
         @JavascriptInterface fun save(call: String, id: String, names: String, taken: String) {

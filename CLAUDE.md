@@ -3,9 +3,9 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.8)
+## State (24 Dec 2026, release v0.1.11)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
-gallery, the share sheet opens, and a recording survives the app being closed early. **Not yet tried on a real phone.** The developer has a Pixel 10 Pro Fold.
+gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
 Not tested anywhere, so suspect these first:
 - how the made-up highlight music sounds: only its level was checked, nobody has listened to it
@@ -19,7 +19,9 @@ Not tested anywhere, so suspect these first:
   do High, and logs nothing then.
 
 ## What the developer asked for
-- One lens is fine. Work from a single video, and use AI to mimic Single Take's output.
+- Work from a single video, and use AI to mimic Single Take's output. One lens was fine at first; since 24 Dec 2026 also the
+  normal and wide-angle lenses together (not telephoto or front). Step 1 is the camera (`LensActivity`); step 2, wide photos
+  and Highlights cuts from `wide.mp4`, isn't started.
 - Videos can be shared to the app from other apps.
 - Use AICore features where the Pixel has them.
 
@@ -29,6 +31,8 @@ Not tested anywhere, so suspect these first:
 - `music.js`: composes the highlight music. `highlights` cuts to its beat.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
+- `LensActivity.kt`: the two-lens camera. It tries each `Plan` from best to worst. `TwinRecorder.kt`: writes both files on
+  one clock, so a time means the same moment in both. A take made this way has `wide: {name, saved}` in `take.json`.
 - `Work.kt`: the background service and its notifications.
 - `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them.
 - A take is a folder, `files/takes/<id>/`: the original, the items, `-t.jpg` thumbnails and `take.json`. `take.json` exists
@@ -37,8 +41,12 @@ Not tested anywhere, so suspect these first:
 ## Why it's like this
 - **A web page inside a native shell**, so the whole engine can be tested in desktop Chrome with no phone. WebCodecs uses
   the phone's own video hardware. Everything is served from inside the app; there is no internet permission in our manifest.
-- **Recording uses the phone's camera app**: better video than we'd get, and no camera permission. Don't declare the
-  CAMERA permission without also requesting it, or Android refuses `ACTION_VIDEO_CAPTURE`.
+- **Record uses the phone's camera app**: better video than we'd get. Because `LensActivity` needs the CAMERA permission in
+  the manifest, Android refuses `ACTION_VIDEO_CAPTURE` too until it's granted, so Record asks for it (`withCamera`).
+- **Two lenses are physical streams 2 and 3 of camera 0** on the Pixel 10 Pro Fold. Tested there with no stabilisation, sound or
+  preview: 4K30 and 1080p60 both hold with no drops, and matching frames have identical times in both files.
+- **Both files stay `.part` in `files/lenses` until whole.** Then the wide one is renamed first, as a file in `files/camera`
+  counts as a finished recording and is offered again if the app closes.
 - **Clip sizes are rounded to multiples of 16** (1080 → 1088) because some phone encoders refuse other sizes.
 - **Videos are loaded whole as blobs** before playing, because the request interceptor doesn't serve byte ranges.
 - **`breathe` uses MessageChannel**, not setTimeout, which is slowed right down when the app is in the background.
@@ -82,6 +90,8 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
   `GITHUB_RUN_NUMBER=<number in the latest release tag> ./gradlew assembleRelease`, then
   `adb install -r app/build/outputs/apk/release/app-release.apk`. Use the release build; both are signed with the shared key.
 - `adb logcat -s SingleTake SingleTakeWeb AndroidRuntime` shows what the engine chose and what failed.
+- Two lenses: `adb logcat -s SingleTake` says which plan was used, which were refused and why, the real frame rates, lost
+  frames and whether stabilisation was really on. The emulator can only pretend, with `--ez testLenses true` (debug build).
 - The debug build allows `chrome://inspect` and `run-as`.
 
 ## Building and releasing

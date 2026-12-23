@@ -36,7 +36,7 @@ tap() { # Taps a button by its text.
   local at n # The first look often misses what's inside a web page, so look again.
   for n in 1 2 3 4; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
-    at=$(python3 -c "import re,sys; m=re.search(r'text=\"$1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('ui.xml').read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else ''")
+    at=$(python3 -c "import re,sys; m=re.search(r'(?:text|content-desc)=\"$1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('ui.xml').read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else ''")
     [ -n "$at" ] && break; sleep 3
   done
   echo "tap $1: $at"; [ -n "$at" ] && adb shell input tap $at
@@ -57,3 +57,19 @@ grep -vE 'chromium|AndroidRuntime: (>|Using|Leaving|Calling|Shutting)' tryout/lo
 for k in best filter collage highlight boomerang slow fast original; do grep -q "\"kind\":\"$k\"" tryout/take.json || { echo "Missing: $k"; exit 1; }; done
 for f in tryout/items/*.mp4; do ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration -of csv=p=0 "$f" || exit 1; done
 [ "$SAVED" -ge 12 ] || { echo "Missing: only $SAVED saved to the gallery"; exit 1; }
+
+# The two-lens camera, with one pretend camera going into both files.
+adb shell pm grant $P android.permission.CAMERA; adb shell pm grant $P android.permission.RECORD_AUDIO
+adb logcat -c; BEFORE=$(gallery)
+adb shell am start -W -n $P/.MainActivity --ez testLenses true; sleep 10; shot 6-lenses
+tap Record; sleep 5; shot 7-filming; tap Stop; sleep 6; shot 8-after
+for f in 6-lenses 7-filming 8-after; do ffmpeg -v error -y -i tryout/$f.png -vf scale=360:-2 -q:v 6 tryout/$f.jpg; echo "SHOT $f $(base64 -w0 tryout/$f.jpg)"; done
+adb logcat -d -s SingleTake AndroidRuntime:E | tail -40
+[ "$(gallery)" -eq $((BEFORE + 2)) ] || { echo "Missing: both recordings in the gallery ($BEFORE, then $(gallery))"; exit 1; }
+adb pull "/sdcard/DCIM/Single Take" tryout/dcim >/dev/null
+for f in $(cd tryout/dcim; ls -t SingleTake_*_wide.mp4 | head -1); do
+  for g in "$f" "${f/_wide/_original}"; do
+    ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,start_time,duration:stream_side_data=rotation -of csv=p=0 "tryout/dcim/$g" || exit 1
+    ffmpeg -v error -i "tryout/dcim/$g" -f null - || { echo "Missing: a whole $g"; exit 1; }
+  done
+done
