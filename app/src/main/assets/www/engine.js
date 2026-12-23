@@ -36,8 +36,10 @@ const fitSize = (src, longest) => {
   const s = Math.min(1, longest / Math.max(src.width, src.height));
   return { w: even(src.width * s), h: even(src.height * s) };
 };
-const sinkFor = (src, longest, poolSize = 0) => {
-  const { w, h } = fitSize(src, longest);
+const sinkFor = (src, longest, poolSize = 0, forClip = false) => {
+  let { w, h } = fitSize(src, longest);
+  // Some phones' encoders only take sizes that divide by 16. 1080 becomes 1088, a stretch too small to see.
+  if (forClip) { w = Math.max(16, Math.round(w / 16) * 16); h = Math.max(16, Math.round(h / 16) * 16); }
   return Object.assign(new MB.CanvasSink(src.video, { width: w, height: h, fit: 'fill', poolSize }), { w, h });
 };
 
@@ -316,7 +318,7 @@ export function busiest(frames, len, avoid = []) {
 async function boomerang(src, A) {
   const s = busiest(A.frames, Math.min(1.1, src.duration)), fps = 30, n = Math.max(4, Math.round((s.b - s.a) * 24));
   // These frames are all held in memory to play backwards, so they're kept to about 720p.
-  const sink = sinkFor(src, 1280), hold = [];
+  const sink = sinkFor(src, 1280, 0, true), hold = [];
   for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => Math.min(s.a + i / 24, src.end - 0.01)))) if (g) hold.push(g.canvas);
   const loop = [...hold, ...hold.slice(1, -1).reverse()];
   return encode(sink.w, sink.h, fps, async function* (ctx) {
@@ -326,7 +328,7 @@ async function boomerang(src, A) {
 }
 
 async function fastForward(src) {
-  const speed = clamp(src.duration / 5, 2, 12), fps = 30, n = Math.floor(src.duration / speed * fps), sink = sinkFor(src, 1920, 3);
+  const speed = clamp(src.duration / 5, 2, 12), fps = 30, n = Math.floor(src.duration / speed * fps), sink = sinkFor(src, 1920, 3, true);
   return { speed, ...await encode(sink.w, sink.h, fps, async function* (ctx) {
     for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => src.start + i * speed / fps))) if (g) { ctx.drawImage(g.canvas, 0, 0); yield; }
   }) };
@@ -341,7 +343,7 @@ async function slowMotion(src, A) {
     const into = clamp((t - s.a + 0.2) / 0.2), out = clamp((s.b + 0.2 - t) / 0.2), k = Math.min(into, out), e = k * k * (3 - 2 * k);
     t += (1 - e * (1 - slow)) / fps;
   }
-  const sink = sinkFor(src, 1920), frame = 1 / src.fps, frames = sink.canvases(from, to + 2 * frame);
+  const sink = sinkFor(src, 1920, 0, true), frame = 1 / src.fps, frames = sink.canvases(from, to + 2 * frame);
   return encode(sink.w, sink.h, fps, async function* (ctx) {
     let a = (await frames.next()).value, b = (await frames.next()).value;
     if (!a) return;
@@ -384,7 +386,7 @@ async function highlights(src, A) {
   const len = clamp(src.duration / 6, 1, 1.8), parts = [];
   while (parts.length < 4) { const s = busiest(A.frames, len, parts); if (!s) break; parts.push({ a: s.a, b: Math.min(s.b, src.end) }); }
   parts.sort((a, b) => a.a - b.a);
-  const sink = sinkFor(src, 1920, 3), fps = 30, sound = await soundOf(src, parts, 0.08).catch(() => null);
+  const sink = sinkFor(src, 1920, 3, true), fps = 30, sound = await soundOf(src, parts, 0.08).catch(() => null);
   return encode(sink.w, sink.h, fps, async function* (ctx, w, h) {
     for (const [pi, p] of parts.entries()) {
       const n = Math.max(1, Math.round((p.b - p.a) * fps)), f = A.frames.reduce((x, y) => Math.abs(y.t - p.a) < Math.abs(x.t - p.a) ? y : x);
