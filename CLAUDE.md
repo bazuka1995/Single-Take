@@ -1,0 +1,73 @@
+# Single Take: notes for Claude
+
+One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
+user; this file is what you need to work on it.
+
+## State (24 Dec 2026, release v0.1.5)
+Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all puts 14 items in the
+gallery, and the share sheet opens. **Not yet tried on a real phone.** The developer has a Pixel (model not known yet).
+
+Not tested anywhere, so suspect these first:
+- Gemini Nano's real replies (the emulator has no AICore; only `readVerdict` and a pretend reply have been tested)
+- recording through the camera app, and choosing or sharing in a video from another app (the emulator test uses a debug-only
+  `testFile` extra that skips `importVideo`)
+- speed, heat and memory with 4K, and how HDR video looks
+- H.264 encoding on a phone: the emulator fell back to VP9. Desktop Chrome does use H.264.
+
+## What the developer asked for
+- One lens is fine. Work from a single video, and use AI to mimic Single Take's output.
+- Videos can be shared to the app from other apps.
+- Use AICore features where the Pixel has them.
+
+## Map
+- `app/src/main/assets/www/engine.js`: all the AI and media work. `makeTake` is the entry point; `emit` gets each item.
+  Order: `open` → `analyse` (up to 90 frames) → `score` → `pickBest` → `refine` → Nano's verdict → photos → clips.
+- `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
+- `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
+- `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them.
+- A take is a folder, `files/takes/<id>/`: the original, the items, `-t.jpg` thumbnails and `take.json`.
+
+## Why it's like this
+- **A web page inside a native shell**, so the whole engine can be tested in desktop Chrome with no phone. WebCodecs uses
+  the phone's own video hardware. Everything is served from inside the app; there is no internet permission in our manifest.
+- **Recording uses the phone's camera app**: better video than we'd get, and no camera permission. Don't declare the
+  CAMERA permission without also requesting it, or Android refuses `ACTION_VIDEO_CAPTURE`.
+- **Clip sizes are rounded to multiples of 16** (1080 → 1088) because some phone encoders refuse other sizes.
+- **Videos are loaded whole as blobs** before playing, because the request interceptor doesn't serve byte ranges.
+- **`breathe` uses MessageChannel**, not setTimeout, which is slowed right down when the app is in the background.
+- **Face sharpness is measured separately**: a blurred person in front of a crisp wall used to win. Frames scoring under
+  72% of the best are dropped, which removes empty scenes after people leave.
+- **Each job fails alone**: one clip that can't be made doesn't lose the rest.
+- **Nano is optional everywhere**: 30 s limit, and any odd reply is ignored in favour of our own scoring.
+- Boomerang frames are all held in memory, so they stay at about 720p.
+
+## Known limits
+- Slow motion mixes neighbouring frames, so fast movement ghosts on 30 fps video. Real frame interpolation would fix it.
+- Only the original has its full sound; highlights keep theirs, the other clips are silent.
+- `centernet` finds objects weakly. Crops of things and animals have had little testing.
+
+## Testing
+Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/google-chrome`).
+
+    python3 tools/test_engine.py video.mp4 out/engine      # writes every item, prints timings and scores
+    python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
+
+Without a GPU the analysis takes 1 to 3 minutes for a 10 s clip; that says nothing about a phone. Look at the pictures,
+not just the exit code. Use a clip of 5 s or more, or highlights and fast forward are skipped. Intel's `sample-videos`
+repo on GitHub (CC BY 4.0) has clips with faces. Don't commit footage of people here.
+
+## Building and releasing
+- Every push to `main` builds, runs `ci/try.sh` on an emulator (about 10 to 20 minutes) and **publishes a release** if it
+  passes. Put `[skip ci]` in the commit message for changes to notes only.
+- The version is the GitHub run number, so each release installs over the last. A local build is always version 1 and
+  won't install over a release.
+- Claude's cloud workspace can't reach Google's Maven, so the Kotlin only compiles on GitHub. `gh run view --log` works
+  there but artifact downloads don't, which is why `ci/try.sh` prints its screenshots into the log as `SHOT name base64`.
+- The ML Kit GenAI API differs from many examples online: several images need `Content.Builder().image(..).text(..)`.
+- `app/debug.keystore` signs releases and is public. Fine for personal use. Changing it means uninstalling the app, which
+  deletes its takes. A Play Store release needs a private key.
+
+## Next, probably
+1. Hear how it does on the Pixel: speed, picks, whether Nano's titles and choices are any good.
+2. Fix whatever that turns up from the untested list above.
+3. Ideas not asked for yet: better slow motion, music on highlights, choosing which kinds of item to make.
