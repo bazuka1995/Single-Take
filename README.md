@@ -1,2 +1,29 @@
-# Single-Take
-An app that mimics the output of Samsung Camera's single take mode. 
+# Single Take
+An app that mimics the output of Samsung Camera's single take mode. Give it one video and it makes a whole set of photos and clips. Everything runs on the phone.
+
+**Install:** download [SingleTake.apk](https://github.com/bazuka1995/Single-Take/releases/latest/download/SingleTake.apk) on the phone and open it. Newer builds install over the top.
+
+## Getting a video in
+- **Record** opens the phone's own camera (up to 15 seconds).
+- **Choose video** picks one you already have.
+- **Share** a video to Single Take from Google Photos or any other app.
+
+## What comes out
+- **Best shots** (3 to 6): sharp, well exposed frames that differ from each other. With people in view it looks for open eyes, smiles and faces turned to the camera. The top pick gets a crown.
+- **Smart crops** around faces, people, animals or things.
+- **Looks**: black and white, film and vivid.
+- **Collage** of the best shots.
+- **Highlights**: the busiest moments cut together, with their sound (videos of 5 seconds or more).
+- **Boomerang**, **slow motion** around the peak of the action, and **fast forward** (5 seconds or more).
+
+Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take".
+
+## Gemini Nano
+On phones where AICore offers the ML Kit Prompt API (such as Pixel 9 and newer), Gemini Nano looks at the finalists, chooses the top pick, drops weak ones and names the take. Without it the app's own scoring decides.
+
+## How it's built
+- `app/src/main/java`: the Android side. Bringing videos in, saving, sharing, Gemini Nano.
+- `app/src/main/assets/www/engine.js`: finds the moments and makes the photos and clips. `app.js` is the screens.
+- [Human](https://github.com/vladmandic/human) (MIT) finds faces, expressions and objects. [Mediabunny](https://mediabunny.dev) (MPL 2.0) reads and writes video.
+- Every push to `main` builds the app, runs it on an emulator with a real video (`ci/try.sh`), and publishes a release if that works.
+- `app/debug.keystore` is a shared debug key, kept here so every build can update the last. It isn't a secret and isn't fit for a Play Store release.

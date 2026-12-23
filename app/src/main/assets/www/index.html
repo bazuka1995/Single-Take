@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Single Take</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="home" class="screen">
+  <header><h1>Single Take</h1></header>
+  <div id="now" class="now" hidden role="button" tabindex="0"><span id="nowText"></span><div class="bar"><i></i></div></div>
+  <div id="nano" class="nano" hidden><div><b>Use Gemini Nano</b><p>Your phone can download it to help choose your best shots. It runs on the phone.</p></div><button id="nanoGet">Download</button></div>
+  <section id="empty" hidden>
+    <div class="fan" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h2>One video in, a whole set out</h2>
+    <p>Record something, or choose a video you already have. You can also share a video here from your gallery.</p>
+  </section>
+  <section id="takes"></section>
+  <footer><button id="pick" class="soft">Choose video</button><button id="record" class="main"><i class="dot"></i>Record</button></footer>
+</main>
+<main id="work" class="screen" hidden>
+  <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button></header>
+  <div class="stage"><video id="source" muted loop playsinline autoplay></video></div>
+  <p id="step" aria-live="polite"></p>
+  <div class="bar"><i></i></div>
+  <div id="arrivals" class="strip"></div>
+</main>
+<main id="take" class="screen" hidden>
+  <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="takeTitle"></h2><button class="icon" id="bin" aria-label="Delete this take"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.500 11v5"/></svg></button></header>
+  <div id="pager"></div>
+  <p id="label"></p>
+  <div id="film" class="strip"></div>
+  <footer><button id="share" class="soft">Share</button><button id="save" class="soft">Save</button><button id="saveAll" class="main">Save all</button></footer>
+</main>
+<dialog id="ask"><p></p><div><button value="no" class="text">Keep</button><button value="yes" class="main">Delete</button></div></dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
