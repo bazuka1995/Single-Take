@@ -18,7 +18,7 @@ tap() { # Taps a button by its text.
   local at n # The first look often misses what's inside a web page, so look again.
   for n in 1 2 3 4; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
-    at=$(python3 -c "import re,sys; m=re.search(r'text=\"$1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('ui.xml').read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else '')")
+    at=$(python3 -c "import re,sys; m=re.search(r'text=\"$1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('ui.xml').read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else ''")
     [ -n "$at" ] && break; sleep 3
   done
   echo "tap $1: $at"; [ -n "$at" ] && adb shell input tap $at
