@@ -24,10 +24,23 @@ object Nano {
         }
     }
 
-    /** Asks AICore to fetch the model. Returns whether it finished. */
-    suspend fun download(): Boolean = quietly(false) {
+    /** Asks AICore to fetch the model, saying how many bytes are in so far, and of how many (0 if unknown). Returns whether it finished. */
+    suspend fun download(progress: (Long, Long) -> Unit): Boolean = quietly(false) {
         var done = false
-        model.download().collect { if (it is DownloadStatus.DownloadCompleted) done = true }
+        var total = 0L
+        var told = 0L
+        model.download().collect {
+            when (it) {
+                is DownloadStatus.DownloadStarted -> { total = it.bytesToDownload; progress(0, total) }
+                is DownloadStatus.DownloadProgress -> {
+                    // Updates can come far faster than a screen needs them.
+                    val now = System.nanoTime()
+                    if (now - told > 250_000_000) { told = now; progress(it.totalBytesDownloaded, total) }
+                }
+                is DownloadStatus.DownloadFailed -> Log.w("SingleTake", "Nano download", it.e)
+                is DownloadStatus.DownloadCompleted -> done = true
+            }
+        }
         done
     }
 

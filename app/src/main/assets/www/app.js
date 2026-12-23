@@ -13,6 +13,7 @@ window.fromApp = (event, d) => {
   if (event === 'video') { if (opening) opening--; add(d); }
   if (event === 'unsure') { unsure.push(d.file); askUnsure(); }
   if (event === 'crashed') crashed(d.id);
+  if (event === 'nanoProgress') showNano(d);
   if (event === 'hidden') quiet();
   if (event === 'shown') { if (screen === 'work') $('source').play().catch(() => {}); if (screen === 'take') playing()?.play().catch(() => {}); }
 };
@@ -95,10 +96,29 @@ $('gear').onclick = () => $('opts').showModal(); $('optsDone').onclick = () => $
 $('now').onclick = () => show('work');
 
 let nano = 'none';
-async function checkNano() { nano = await ask('nanoStatus'); $('nano').hidden = nano !== 'download'; }
+const NANO_OFFER = $('nanoText').textContent;
+/** `getting` is this page's own download; `nanoTimer` waits on one that was already under way when the app opened. */
+let getting = false, nanoTimer = 0;
+async function checkNano() {
+  nano = await ask('nanoStatus'); showNano();
+  clearTimeout(nanoTimer);
+  if (nano === 'downloading' && !getting) nanoTimer = setTimeout(async () => { await checkNano(); if (nano === 'ready') toast('Gemini Nano is ready'); }, 5000);
+}
+const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
+function showNano(p) {
+  const busy = getting || nano === 'downloading', bar = $('nanoBar');
+  $('nano').hidden = !busy && nano !== 'download'; $('nanoGet').hidden = busy; bar.hidden = !busy;
+  if (!busy) { $('nanoText').textContent = NANO_OFFER; return; }
+  // Without a size, or before the first report, the bar just moves.
+  if (!p) { if (!bar.hasAttribute('aria-valuenow')) { bar.classList.add('unsure'); $('nanoText').textContent = 'Downloading. You can carry on using the app.'; } return; }
+  const part = p.of > 0 ? Math.min(1, p.got / p.of) : 0;
+  bar.classList.toggle('unsure', !part); bar.firstElementChild.style.width = part ? part * 100 + '%' : '';
+  part ? bar.setAttribute('aria-valuenow', Math.round(part * 100)) : bar.removeAttribute('aria-valuenow');
+  $('nanoText').textContent = part ? `Downloading: ${Math.floor(part * 100)}% (${size(p.got)} of ${size(p.of)})` : p.got ? `Downloading: ${size(p.got)} so far` : 'Downloading. You can carry on using the app.';
+}
 $('nanoGet').onclick = async () => {
-  $('nanoGet').disabled = true; $('nanoGet').textContent = 'Downloading';
-  const ok = await ask('nanoDownload'); $('nanoGet').disabled = false; $('nanoGet').textContent = 'Download';
+  getting = true; clearTimeout(nanoTimer); $('nanoBar').removeAttribute('aria-valuenow'); $('nanoBar').firstElementChild.style.width = ''; showNano();
+  const ok = await ask('nanoDownload'); getting = false;
   await checkNano(); toast(ok ? 'Gemini Nano is ready' : "Gemini Nano couldn't download. Try again on Wi-Fi.");
 };
 

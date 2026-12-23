@@ -259,7 +259,7 @@ class MainActivity : ComponentActivity() {
             window.run { if (id != "") addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
         @JavascriptInterface fun nanoStatus(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.status()) } }
-        @JavascriptInterface fun nanoDownload(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.download()) } }
+        @JavascriptInterface fun nanoDownload(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.download { got, of -> send("nanoProgress", JSONObject().put("got", got).put("of", of)) }) } }
         @JavascriptInterface fun nanoWarm() { scope.launch(Dispatchers.IO) { Nano.warm() } }
         /** Replies with what Nano said, or "!" and why it couldn't. */
         @JavascriptInterface fun nanoAsk(call: String, photos: String, prompt: String) {
