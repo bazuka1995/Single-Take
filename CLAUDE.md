@@ -3,9 +3,9 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.5)
-Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all puts 14 items in the
-gallery, and the share sheet opens. **Not yet tried on a real phone.** The developer has a Pixel 10 Pro Fold.
+## State (24 Dec 2026, release v0.1.8)
+Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
+gallery, the share sheet opens, and a recording survives the app being closed early. **Not yet tried on a real phone.** The developer has a Pixel 10 Pro Fold.
 
 Not tested anywhere, so suspect these first:
 - how the made-up highlight music sounds: only its level was checked, nobody has listened to it
@@ -15,7 +15,8 @@ Not tested anywhere, so suspect these first:
 - the page crashing for lack of memory (`onRenderProcessGone`): the restart and the lighter second try have only been
   tried with a pretend crash
 - speed, heat and memory with 4K, and how HDR video looks
-- H.264 encoding on a phone: the emulator fell back to VP9. Desktop Chrome does use H.264.
+- H.264 encoding on a phone. The emulator only manages the Main profile (`clips use avc1.4d0028` in the log); a phone should
+  do High, and logs nothing then.
 
 ## What the developer asked for
 - One lens is fine. Work from a single video, and use AI to mimic Single Take's output.
