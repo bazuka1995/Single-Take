@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
         ready = false
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -252,6 +253,8 @@ class MainActivity : ComponentActivity() {
         }
         @JavascriptInterface fun nanoStatus(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.status()) } }
         @JavascriptInterface fun nanoDownload(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.download()) } }
+        @JavascriptInterface fun nanoWarm() { scope.launch(Dispatchers.IO) { Nano.warm() } }
+        /** Replies with what Nano said, or "!" and why it couldn't. */
         @JavascriptInterface fun nanoAsk(call: String, photos: String, prompt: String) {
             scope.launch(Dispatchers.IO) {
                 val bitmaps = photos.split('|').mapNotNull { p -> Base64.decode(p, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }

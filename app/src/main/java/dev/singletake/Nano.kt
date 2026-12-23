@@ -31,13 +31,22 @@ object Nano {
         done
     }
 
-    /** Shows Nano the photos and returns what it says, or "" if it can't help or takes too long. */
-    suspend fun ask(photos: List<Bitmap>, prompt: String): String = quietly("") {
+    /** Loads the model ahead of time, so the first question doesn't have to wait for it. */
+    suspend fun warm() { quietly(Unit) { model.warmup() } }
+
+    /** Shows Nano the photos and returns what it says, or "!" and the reason if it can't help or takes too long. */
+    suspend fun ask(photos: List<Bitmap>, prompt: String): String = try {
         withTimeout(30_000) {
             val content = Content.Builder().apply { photos.forEach { image(it) }; text(prompt) }.build()
             val reply = model.generateContent(generateContentRequest(content) { temperature = 0.2f })
-            reply.candidates.firstOrNull()?.text.orEmpty()
+            reply.candidates.firstOrNull()?.text?.trim().orEmpty().ifEmpty { "!it gave no answer" }
         }
+    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        Log.w("SingleTake", "Nano took too long"); "!it took too long"
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Log.w("SingleTake", "Nano", e); "!" + (e.message ?: e.javaClass.simpleName).take(120)
     }
 
     private suspend fun <T> quietly(other: T, block: suspend () -> T): T = try {

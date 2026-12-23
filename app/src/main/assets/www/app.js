@@ -1,4 +1,4 @@
-import { makeTake, stop, JUDGE_PROMPT, readVerdict, loadAI } from './engine.js';
+import { makeTake, stop, grab, JUDGE_PROMPT, readVerdict, loadAI } from './engine.js';
 const $ = id => document.getElementById(id);
 const App = window.App;
 
@@ -47,7 +47,7 @@ function confirm(text, no, yes) {
   d.querySelector('p').textContent = text; n.textContent = no; y.textContent = yes; d.returnValue = 'no'; d.showModal();
   return new Promise(ok => { d.onclose = () => ok(d.returnValue === 'yes'); });
 }
-window.goBack = () => { if ($('ask').open) { $('ask').close('no'); return true; } if (screen === 'home') return false; show('home'); return true; };
+window.goBack = () => { for (const d of [$('ask'), $('opts')]) if (d.open) { d.close('no'); return true; } if (picked) { pick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = window.goBack);
 
 // ---------- Home ----------
@@ -68,6 +68,16 @@ function drawHome() {
 }
 $('record').onclick = () => App.record();
 $('pick').onclick = () => App.pick();
+const KINDS = [['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang'], ['slow', 'Slow motion'], ['fast', 'Fast forward']];
+/** The kinds that are switched off. */
+const off = new Set((() => { try { return JSON.parse(localStorage.off || '[]'); } catch { return []; } })());
+$('kinds').append(...KINDS.map(([k, name]) => {
+  const l = el('label'), i = el('input'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.id = 'k-' + k; i.checked = !off.has(k); l.append(name, i);
+  i.onchange = () => { i.checked ? off.delete(k) : off.add(k); try { localStorage.off = JSON.stringify([...off]); } catch {} $('k-music').disabled = off.has('highlight'); };
+  return l;
+}));
+$('k-music').disabled = off.has('highlight');
+$('gear').onclick = () => $('opts').showModal(); $('optsDone').onclick = () => $('opts').close();
 $('now').onclick = () => show('work');
 
 let nano = 'none';
@@ -112,10 +122,23 @@ async function work(front) {
     writeMeta(job);
     const blob = await (await fetch(url(id, original.name))).blob();
     $('source').src = src = URL.createObjectURL(blob); if (screen === 'work') $('source').play().catch(() => {});
-    if (nano === 'downloading') await checkNano();
+    // Nano may still be starting up, or may have arrived since. Don't wait long for it.
+    if (nano !== 'ready') await Promise.race([checkNano(), new Promise(r => setTimeout(r, 3000))]);
+    if (nano === 'ready') App.nanoWarm();
+    let nanoSays = '';
     const r = await makeTake(blob, {
-      progress, light: !!t.light,
-      judge: nano === 'ready' ? async photos => readVerdict(await ask('nanoAsk', photos.map(p => p.slice(p.indexOf(',') + 1)).join('|'), JUDGE_PROMPT(photos.length)), photos.length) : null,
+      progress, light: !!t.light, skip: [...off], music: !off.has('music'), taken: t.taken,
+      judge: nano === 'ready' ? async photos => {
+        // If it can't take them all, it may manage the best three.
+        for (const some of photos.length > 3 ? [photos, photos.slice(0, 3)] : [photos]) {
+          const says = await ask('nanoAsk', some.map(p => p.slice(p.indexOf(',') + 1)).join('|'), JUDGE_PROMPT(some.length)), v = says[0] === '!' ? null : readVerdict(says, some.length);
+          console.log('Nano:', says.slice(0, 200));
+          if (v) return v;
+          nanoSays = says[0] === '!' ? says.slice(1) : 'its answer made no sense';
+          if (/too long/.test(nanoSays)) break;
+        }
+        return null;
+      } : null,
       emit: async it => {
         const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best };
         await write(id, item.name, it.blob); await write(id, item.thumb, it.thumb);
@@ -124,7 +147,7 @@ async function work(front) {
       },
     });
     if (job.items.length < 2) throw new Error('nothing');
-    Object.assign(job, { title: r.title, nano: r.judged, done: true }); writeMeta(job);
+    Object.assign(job, { title: r.title, nano: r.judged, nanoSays, hdr: r.hdr, done: true }); writeMeta(job);
     const done = job; job = null;
     if (r.failed.length) toast("Some items couldn't be made on this phone");
     if (screen === 'work' && !queue.length) openTake(done); else if (!r.failed.length) toast('Your take is ready');
@@ -145,18 +168,19 @@ async function work(front) {
 $('stop').onclick = async () => { if (await confirm('Stop making this take? What’s finished so far is kept.', 'Carry on', 'Stop')) { $('stop').disabled = true; $('step').textContent = 'Stopping'; stop(); } };
 
 // ---------- Looking at a take ----------
-function openTake(t) {
-  show('take'); open = { t, i: -1 };
+function openTake(t, at = 0) {
+  show('take'); pick(null); open = { t, i: -1 };
   $('takeTitle').textContent = t.title || when(t.created);
-  $('film').replaceChildren(...t.items.map((it, i) => { const c = cell(t.id, it); c.onclick = () => $('pager').scrollTo({ left: i * $('pager').clientWidth, behavior: Math.abs(i - open.i) > 2 ? 'instant' : 'smooth' }); return c; }));
+  $('film').replaceChildren(...t.items.map((it, i) => { const c = cell(t.id, it); hold(c, () => picked || pick([it])); c.onclick = () => picked ? pick(picked.includes(it) ? picked.filter(x => x !== it) : [...picked, it]) : $('pager').scrollTo({ left: i * $('pager').clientWidth, behavior: Math.abs(i - open.i) > 2 ? 'instant' : 'smooth' }); return c; }));
   $('unfinished').hidden = t.done !== false; $('unfinished').querySelector('p').textContent = t.why || 'The app was closed before this take was done.';
   clearPager(); $('pager').append(...t.items.map(() => el('div', 'page')));
-  $('pager').scrollLeft = 0; turn(0);
+  $('pager').scrollLeft = at * $('pager').clientWidth; turn(at);
 }
 function turn(i) {
   if (!open || i === open.i || !open.t.items[i]) return;
   open.i = i; const { t } = open, pages = $('pager').children;
-  $('label').textContent = t.items[i].title;
+  $('label').textContent = t.items[i].title; $('keep').hidden = t.items[i].kind !== 'original';
+  $('by').textContent = !t.items[i].best ? '' : t.nano ? 'Chosen by Gemini Nano' : t.nanoSays ? 'Gemini Nano didn’t help: ' + t.nanoSays : '';
   [...$('film').children].forEach((c, k) => c.setAttribute('aria-current', k === i));
   $('film').children[i].scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   t.items.forEach((it, k) => Math.abs(k - i) <= 1 ? fill(pages[k], t, it, k) : empty(pages[k]));
@@ -176,7 +200,55 @@ async function fill(p, t, it, k) {
 }
 $('pager').onscroll = () => turn(Math.round($('pager').scrollLeft / $('pager').clientWidth));
 addEventListener('resize', () => { if (open) $('pager').scrollLeft = open.i * $('pager').clientWidth; });
-$('share').onclick = () => App.share(open.t.id, open.t.items[open.i].name);
+// ---------- Choosing several ----------
+/** The chosen items, or null when not choosing. */
+let picked = null;
+/** Calls `then` on a long press, and swallows the tap that ends it. */
+function hold(c, then) {
+  let timer, fired;
+  c.addEventListener('pointerdown', () => { fired = false; timer = setTimeout(() => { fired = true; then(); }, 450); });
+  for (const e of ['pointerup', 'pointercancel', 'pointerleave']) c.addEventListener(e, () => clearTimeout(timer));
+  c.addEventListener('click', e => { if (fired) { fired = false; e.stopImmediatePropagation(); } }, true);
+  c.addEventListener('contextmenu', e => e.preventDefault());
+}
+function pick(items) {
+  picked = items; const on = !!items, none = on && !items.length;
+  $('film').classList.toggle('picking', on); $('select').textContent = on ? 'Done' : 'Select'; $('bin').hidden = on;
+  $('saveAll').textContent = on ? 'Delete' : 'Save all'; for (const b of ['share', 'save', 'saveAll']) $(b).disabled = none;
+  if (!open) return;
+  [...$('film').children].forEach((c, k) => on ? c.setAttribute('aria-pressed', items.includes(open.t.items[k])) : c.removeAttribute('aria-pressed'));
+  $('takeTitle').textContent = on ? `${items.length} selected` : open.t.title || when(open.t.created);
+}
+$('select').onclick = () => pick(picked ? null : [open.t.items[open.i]]);
+async function removeItems(items) {
+  const { t } = open, original = items.find(i => i.kind === 'original');
+  if (original && t.done === false) return toast('The original is needed to finish this take');
+  const only = original && t.camera && !original.saved, all = items.length === t.items.length;
+  if (!await confirm(only ? 'Delete these? The recording isn’t in your gallery, so it will be gone for good.' : items.length === 1 ? 'Delete this item? A copy in your gallery stays there.' : `Delete these ${items.length} items? Copies in your gallery stay there.`, 'Keep', 'Delete')) return;
+  if (all) { App.remove(t.id); return show('home'); }
+  const at = open.i, left = t.items.filter(i => !items.includes(i)), used = new Set(left.map(i => i.thumb));
+  // The list first, so a failure can't leave items with no files.
+  if (!App.writeMeta(t.id, JSON.stringify({ ...t, items: left }))) return toast('That didn’t work. Your phone may be low on space.');
+  App.removeFiles(t.id, items.flatMap(i => [i.name, used.has(i.thumb) ? null : i.thumb]).filter(Boolean).join(',')); t.items = left;
+  openTake(t, Math.min(at, left.length - 1));
+}
+
+// ---------- Keeping a frame ----------
+const step = by => { const v = playing(); if (v) { v.pause(); v.currentTime = Math.max(0, v.currentTime + by / 30); } };
+$('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+$('grab').onclick = async () => {
+  const v = playing(), { t } = open, at = open.i; if (!v) return;
+  v.pause(); $('grab').disabled = true;
+  try {
+    const time = v.currentTime, got = await grab(await (await fetch(url(t.id, t.items[at].name))).blob(), time), base = `keep-${Date.now()}`;
+    await write(t.id, base + '.jpg', got.blob); await write(t.id, base + '-t.jpg', got.thumb);
+    t.items.splice(at, 0, { name: base + '.jpg', thumb: base + '-t.jpg', kind: 'kept', title: 'Your pick', type: 'photo' }); writeMeta(t);
+    if (open?.t === t) openTake(t, at); toast('Added to this take');
+  } catch (e) { console.warn('grab', e); toast(e?.message === 'storage' ? 'Your phone is out of space.' : 'That frame couldn’t be kept.'); }
+  $('grab').disabled = false;
+};
+
+$('share').onclick = () => App.share(open.t.id, (picked || [open.t.items[open.i]]).map(i => i.name).join(','));
 async function save(items) {
   const b = [$('save'), $('saveAll')], { t } = open; b.forEach(x => x.disabled = true);
   const names = (await ask('save', t.id, items.map(i => i.name).join(','), String(t.taken || t.created))).split(','); b.forEach(x => x.disabled = false);
@@ -186,8 +258,8 @@ async function save(items) {
 }
 /** A video that came from the gallery is there already, and so is anything saved before. */
 const unsaved = t => t.items.filter(i => !i.saved && (i.kind !== 'original' || t.camera));
-$('save').onclick = () => { const i = open.t.items[open.i]; i.saved ? toast('Already in your gallery') : save([i]); };
-$('saveAll').onclick = () => { const all = unsaved(open.t); all.length ? save(all) : toast('Everything is already in your gallery'); };
+$('save').onclick = () => { const all = (picked || [open.t.items[open.i]]).filter(i => !i.saved); all.length ? save(all) : toast('Already in your gallery'); };
+$('saveAll').onclick = () => { if (picked) return removeItems(picked); const all = unsaved(open.t); all.length ? save(all) : toast('Everything is already in your gallery'); };
 $('bin').onclick = async () => { const { t } = open; if (await confirm('Delete this take? Anything you saved to your gallery stays there.', 'Keep', 'Delete')) { App.remove(t.id); show('home'); } };
 $('ask').querySelectorAll('button').forEach(b => b.onclick = () => $('ask').close(b.value));
 

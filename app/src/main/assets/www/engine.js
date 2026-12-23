@@ -1,6 +1,7 @@
 // Turns one video into a set of photos and clips. Everything runs on the phone.
 import * as MB from './lib/mediabunny.min.mjs';
 import { Human } from './lib/human.esm.js';
+import { compose, styleFor, beatOf } from './music.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const even = v => Math.max(2, Math.round(v / 2) * 2);
@@ -37,7 +38,7 @@ export async function open(blob) {
     input, video, start, end, duration: end - start,
     audio: audio && await audio.canDecode().catch(() => false) ? audio : null,
     width: await video.getDisplayWidth(), height: await video.getDisplayHeight(),
-    fps: clamp(stats.averagePacketRate || 30, 5, 240),
+    fps: clamp(stats.averagePacketRate || 30, 5, 240), hdr: await video.hasHighDynamicRange().catch(() => false),
   };
 }
 
@@ -134,26 +135,28 @@ function compare(a, b) {
   return { amount: sum / a.l.length / 255, area: many / a.l.length, x: sw ? sx / sw / a.w : 0.5, y: sw ? sy / sw / a.h : 0.5 };
 }
 
+const facesOf = (r, cv) => (r?.face || []).map(f => readFace(f, cv.width, cv.height)).filter(f => f.score > 0.4 && f.w > 0.02).map(f => ({ ...f, sharp: faceSharpness(cv, f) }));
+
 export async function analyse(src, tick = () => {}) {
   const ai = await loadAI().catch(e => { console.warn('AI unavailable', e); return null; });
-  const count = Math.round(clamp(src.duration * 6, 12, 90)), step = src.duration / count;
+  // Long videos get more looks, to find the action, but the AI only sees up to 90 of them.
+  const count = Math.round(clamp(src.duration * 6, 12, 400)), every = Math.ceil(count / 90), step = src.duration / count;
   const times = Array.from({ length: count }, (_, i) => src.start + (i + 0.5) * step);
   const sink = sinkFor(src, 640, 2), frames = [];
-  let i = 0, prev = null, objects = [];
+  let i = 0, prev = null, objects = [], faces = [];
   for await (const got of sink.canvasesAtTimestamps(times)) {
     const t = times[i];
     if (got) {
       const m = measure(got.canvas), move = prev ? compare(prev, m) : { amount: 0, x: 0.5, y: 0.5 };
-      let faces = [];
-      if (ai) {
+      const seen = i % every === 0;
+      if (ai && seen) {
         // Things and people change slowly, so looking for them every third frame is enough.
-        ai.config.object.enabled = i % 3 === 0;
+        const things = i % (3 * every) === 0; ai.config.object.enabled = things;
         const r = await ai.detect(got.canvas).catch(() => null);
-        faces = (r?.face || []).map(f => readFace(f, sink.w, sink.h)).filter(f => f.score > 0.4 && f.w > 0.02);
-        if (i % 3 === 0) objects = (r?.object || []).map(o => ({ label: o.label, score: o.score, x: o.boxRaw[0], y: o.boxRaw[1], w: o.boxRaw[2], h: o.boxRaw[3] }));
+        faces = facesOf(r, got.canvas);
+        if (things) objects = (r?.object || []).map(o => ({ label: o.label, score: o.score, x: o.boxRaw[0], y: o.boxRaw[1], w: o.boxRaw[2], h: o.boxRaw[3] }));
       }
-      for (const f of faces) f.sharp = faceSharpness(got.canvas, f);
-      frames.push({ i, t, m, move, faces, objects });
+      frames.push({ i, t, m, move, faces, objects, seen });
       prev = m;
     }
     tick(++i / count);
@@ -196,7 +199,7 @@ function score(frames) {
 /** Picks good moments that are apart in time and don't look alike. */
 export function pickBest(frames, want) {
   const span = frames[frames.length - 1].t - frames[0].t || 1, chosen = [];
-  const order = [...frames].sort((a, b) => b.score - a.score), above = k => order.filter(f => f.score >= order[0].score * k);
+  const order = frames.filter(f => f.seen !== false).sort((a, b) => b.score - a.score), above = k => order.filter(f => f.score >= order[0].score * k);
   // Rather a few different shots than a full set of near copies: the last, loosest pass only makes it up to three.
   for (const [gap, differ, enough, good] of [[span / (want * 1.6), 0.03, want, 0.72], [span / (want * 2), 0.018, want, 0.72], [span / (want * 4), 0, 3, 0.72], [span / (want * 4), 0, 3, 0.5]])
     for (const f of above(good)) {
@@ -206,14 +209,37 @@ export function pickBest(frames, want) {
   return chosen;
 }
 
-/** The sharpest frame right around a chosen moment, since the first look skips frames. */
+/** Sharpness at the size the canvas is, inside a box if there is one. `measure` works on too small a picture to see slight blur. */
+const crispCanvas = canvas(640, 640), crispCtx = crispCanvas.getContext('2d', { willReadFrequently: true });
+function crisp(cv, box) {
+  const b = box || { x: 0, y: 0, w: 1, h: 1 }, x = clamp(b.x) * cv.width, y = clamp(b.y) * cv.height;
+  const w = Math.max(8, Math.min(640, Math.floor(Math.min(b.w * cv.width, cv.width - x)))), h = Math.max(8, Math.min(640, Math.floor(Math.min(b.h * cv.height, cv.height - y))));
+  crispCtx.drawImage(cv, x, y, w, h, 0, 0, w, h);
+  const d = crispCtx.getImageData(0, 0, w, h).data, W = w * 4; let e = 0;
+  for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) { const p = (j * w + i) * 4 + 1; e += (4 * d[p] - d[p - 4] - d[p + 4] - d[p - W] - d[p + W]) ** 2; }
+  return e / ((w - 2) * (h - 2));
+}
+
+/**
+ * The sharpest frame right around a chosen moment, since the first look skips frames. Sharpness is judged on the subject,
+ * and a neighbour with people in it is only used if their eyes and smiles are still as good.
+ */
 async function refine(src, f, step) {
-  const sink = sinkFor(src, 640, 2), r = Math.min(step * 0.6, 0.12);
-  let best = f.t, top = -1;
-  for await (const g of sink.canvases(Math.max(src.start, f.t - r), Math.min(src.end, f.t + r + 0.001))) {
-    const s = measure(g.canvas).sharp * (1 - 0.15 * Math.abs(g.timestamp - f.t) / r);
-    if (s > top) { top = s; best = g.timestamp; }
+  const sink = sinkFor(src, 640), r = Math.min(step * 0.6, 0.12), near = [], sub = subjectOf(f), box = sub && sub.kind !== 'action' ? sub : null;
+  for await (const g of sink.canvases(Math.max(src.start, f.t - r), Math.min(src.end, f.t + r + 0.001)))
+    near.push({ t: g.timestamp, canvas: g.canvas, s: crisp(g.canvas, box) * (1 - 0.05 * Math.abs(g.timestamp - f.t) / r) });
+  if (!near.length) return f;
+  // The frame that was on screen at f.t is the last one that started before it.
+  const own = near.filter(n => n.t <= f.t + 0.001).pop() || near[0], mood = a => a.reduce((n, x) => n + x.eyes + 0.6 * x.smile + 0.4 * x.facing, 0) / (a.length || 1);
+  let best = { ...f, t: own.t };
+  for (const n of near.sort((a, b) => b.s - a.s).slice(0, 3)) {
+    if (n === own || n.s < own.s * 1.08) break;
+    if (!f.faces.length || !human) { best = { ...f, t: n.t }; break; }
+    human.config.object.enabled = false;
+    const faces = facesOf(await human.detect(n.canvas).catch(() => null), n.canvas);
+    if (faces.length >= f.faces.length && mood(faces) >= mood(f.faces) - 0.12 && Math.min(...faces.map(x => x.eyes)) >= Math.min(...f.faces.map(x => x.eyes)) - 0.2) { best = { ...f, t: n.t, faces }; break; }
   }
+  near.forEach(n => { n.canvas.width = 0; });
   return best;
 }
 
@@ -261,9 +287,29 @@ export function cropFor(s, W, H, ratio) {
   const face = s.kind === 'face', px = { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H };
   // Leave shoulders and headroom around a face; keep everything else fairly tight.
   let h = Math.max(px.h * (face ? 3.2 : 1.35), px.w * (face ? 2.6 : 1.35) / ratio);
-  h = Math.min(Math.max(h, Math.min(W, H) * 0.45), H, W / ratio);
+  // Below about 900 pixels a crop looks soft, so small subjects get more around them instead.
+  h = Math.min(Math.max(h, Math.min(W, H) * 0.45, 900), H, W / ratio);
   const w = h * ratio, cx = px.x + px.w / 2, cy = px.y + px.h / 2 + (face ? h * 0.1 : 0);
   return { x: Math.round(clamp(cx - w / 2, 0, W - w)), y: Math.round(clamp(cy - h / 2, 0, H - h)), w: Math.round(w), h: Math.round(h) };
+}
+
+/** Only the best face, or the clearest animal or person. */
+function oneOf(f) {
+  if (f.faces.length > 1) { const [b] = [...f.faces].sort((a, b) => b.w * b.h * (1 + b.eyes + b.smile) - a.w * a.h * (1 + a.eyes + a.smile)); return { kind: 'face', x: b.x, y: b.y, w: b.w, h: b.h }; }
+  const [o] = f.objects.filter(o => LIVELY.has(o.label)).sort((a, b) => b.score - a.score);
+  return o && !f.faces.length ? { kind: o.label, x: o.x, y: o.y, w: o.w, h: o.h } : null;
+}
+/** A crop that doesn't cut anyone's face: of everyone if they fit, else of one person, else nothing. */
+export function goodCrop(f, W, H, ratio) {
+  const whole = (s, b) => s.x * W >= b.x - 1 && s.y * H >= b.y - 1 && (s.x + s.w) * W <= b.x + b.w + 1 && (s.y + s.h) * H <= b.y + b.h + 1;
+  const apart = (s, b) => s.x * W >= b.x + b.w || (s.x + s.w) * W <= b.x || s.y * H >= b.y + b.h || (s.y + s.h) * H <= b.y;
+  const all = subjectOf(f); if (!all) return null;
+  for (const s of [all, oneOf(f)]) {
+    if (!s) continue;
+    const b = cropFor(s, W, H, ratio), people = s.kind === 'face';
+    if (people ? whole(s, b) && f.faces.every(x => whole(x, b) || apart(x, b)) : s === all && f.objects.length < 2 || whole(s, b) || !LIVELY.has(s.kind)) return b;
+  }
+  return null;
 }
 
 async function collage(shots, opened) {
@@ -276,7 +322,8 @@ async function collage(shots, opened) {
     : [[g, g, W * 0.6 - g, H - 2 * g], ...rest.map((_, i) => { const h = (H - g * (rest.length + 1)) / rest.length; return [W * 0.6 + g, g + i * (h + g), W * 0.4 - 2 * g, h]; })];
   for (const [i, s] of shots.slice(0, cells.length).entries()) {
     const [cx, cy, cw, ch] = cells[i], iw = s.w, ih = s.h, k = Math.max(cw / iw, ch / ih), sw = cw / k, sh = ch / k;
-    const sub = subjectOf(s.f) || { x: 0.35, y: 0.35, w: 0.3, h: 0.3 };
+    let sub = subjectOf(s.f) || { x: 0.35, y: 0.35, w: 0.3, h: 0.3 };
+    if (sub.w * iw > sw || sub.h * ih > sh) sub = oneOf(s.f) || sub;
     await opened(s, img => x.drawImage(img, clamp((sub.x + sub.w / 2) * iw - sw / 2, 0, iw - sw), clamp((sub.y + sub.h / 2) * ih - sh * 0.45, 0, ih - sh), sw, sh, cx, cy, cw, ch));
   }
   return c;
@@ -284,14 +331,30 @@ async function collage(shots, opened) {
 
 // ---------- Clips ----------
 
-/** Encodes a clip. `draw` paints each output frame on the canvas it is given, then yields. */
+// Everything plays H.264. The other kinds are for phones whose encoder won't do it.
+const CODECS = [['avc'], ['avc', 'avc1.4d0028'], ['avc', 'avc1.42e028'], ['hevc'], ['vp9']];
+let codecAt = 0;
+/** Encodes a clip. `draw` paints each output frame on the canvas it is given, then yields. It may be started again. */
 async function encode(w, h, fps, draw, audio) {
+  const bitrate = Math.round(clamp(w * h * fps * 0.16, 2.5e6, 18e6)); let last = null;
+  for (let i = codecAt; i < CODECS.length; i++) {
+    const [codec, fullCodecString] = CODECS[i], rest = { bitrate, ...(fullCodecString ? { fullCodecString } : {}) }, kind = { codec, ...rest };
+    if (!await MB.canEncodeVideo(codec, { width: w, height: h, ...rest }).catch(() => false)) continue;
+    // A clip without its sound is better than none.
+    for (const sound of audio ? [audio, null] : [null]) {
+      try { const r = await encodeAs(kind, w, h, fps, draw, sound); if (codecAt !== i) console.log('clips use', fullCodecString || codec); codecAt = i; return r; }
+      catch (e) { if (ENDS.has(e?.message) || e?.message === 'No frames') throw e; console.warn('encode', fullCodecString || codec, e); last = e; }
+    }
+  }
+  throw last || new Error('No video encoder');
+}
+let filmed = null;
+async function encodeAs(kind, w, h, fps, draw, audio) {
   const c = canvas(w, h), ctx = c.getContext('2d', { alpha: false });
   const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
-  const bitrate = Math.round(clamp(w * h * fps * 0.16, 2.5e6, 18e6));
-  const codec = await MB.getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9'], { width: w, height: h });
-  if (!codec) throw new Error('No video encoder');
-  const v = new MB.CanvasSource(c, { codec, bitrate, keyFrameInterval: 1 });
+  // Dated when the video was filmed, so galleries file it there.
+  if (filmed) output.setMetadataTags({ creationTime: filmed });
+  const v = new MB.CanvasSource(c, { ...kind, keyFrameInterval: 1 });
   output.addVideoTrack(v, { frameRate: fps });
   let a = null;
   if (audio) {
@@ -327,10 +390,10 @@ export function busiest(frames, len, avoid = []) {
 }
 
 async function boomerang(src, A) {
-  const s = busiest(A.frames, Math.min(1.1, src.duration)), fps = 30, n = Math.max(4, Math.round((s.b - s.a) * 24));
+  const s = busiest(A.frames, Math.min(1.1, src.duration)), fps = 30, n = Math.max(4, Math.round((s.b - s.a) * fps));
   // These frames are all held in memory to play backwards, so they're kept to about 720p.
   const sink = sinkFor(src, 1280, 0, true), hold = [];
-  for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => Math.min(s.a + i / 24, src.end - 0.01)))) if (g) hold.push(g.canvas);
+  for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => Math.min(s.a + i / fps, src.end - 0.01)))) if (g) hold.push(g.canvas);
   const loop = [...hold, ...hold.slice(1, -1).reverse()];
   return encode(sink.w, sink.h, fps, async function* (ctx) {
     for (let r = 0; r < 3; r++) for (const f of loop) { ctx.drawImage(f, 0, 0); yield; }
@@ -339,7 +402,7 @@ async function boomerang(src, A) {
 }
 
 async function fastForward(src, longest) {
-  const speed = clamp(src.duration / 5, 2, 12), fps = 30, n = Math.floor(src.duration / speed * fps), sink = sinkFor(src, longest, 3, true);
+  const speed = clamp(src.duration / 5, 2, 90), fps = 30, n = Math.floor(src.duration / speed * fps), sink = sinkFor(src, longest, 3, true);
   return { speed, ...await encode(sink.w, sink.h, fps, async function* (ctx) {
     for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => src.start + i * speed / fps))) if (g) { ctx.drawImage(g.canvas, 0, 0); yield; }
   }) };
@@ -371,16 +434,17 @@ async function slowMotion(src, A, longest) {
   });
 }
 
-async function soundOf(src, parts, fade) {
-  if (!src.audio) return null;
-  const sink = new MB.AudioBufferSink(src.audio), total = parts.reduce((n, p) => n + p.b - p.a, 0);
-  let mix = null, at = 0;
-  for (const p of parts) {
-    for await (const { buffer, timestamp } of sink.buffers(p.a, p.b)) {
-      const rate = buffer.sampleRate, ch = Math.min(2, buffer.numberOfChannels), F = fade * rate;
-      mix ||= new AudioBuffer({ length: Math.ceil(total * rate), numberOfChannels: ch, sampleRate: rate });
-      const p0 = Math.round((timestamp - p.a) * rate), len = Math.round((p.b - p.a) * rate), base = Math.round(at * rate);
-      for (let c = 0; c < mix.numberOfChannels; c++) {
+/** The video's own sound for each part, at the time it plays in the clip, with the music under it. */
+async function soundOf(src, parts, total, style) {
+  const rate = src.audio ? await src.audio.getSampleRate() : 48000, fade = 0.08;
+  const music = style ? await compose(style, total, rate).catch(e => { console.warn('music', e); return null; }) : null;
+  if (!src.audio && !music) return null;
+  const mix = new AudioBuffer({ length: Math.ceil(total * rate), numberOfChannels: 2, sampleRate: rate });
+  if (src.audio) try {
+    const sink = new MB.AudioBufferSink(src.audio);
+    for (const p of parts.filter(p => !p.shot)) for await (const { buffer, timestamp } of sink.buffers(p.a, p.b)) {
+      const F = fade * rate, p0 = Math.round((timestamp - p.a) * rate), len = Math.round((p.b - p.a) * rate), base = Math.round(p.at * rate);
+      for (let c = 0; c < 2; c++) {
         const i = buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)), o = mix.getChannelData(c);
         for (let k = 0; k < i.length; k++) {
           const q = p0 + k; if (q < 0 || q >= len || base + q >= o.length) continue;
@@ -388,34 +452,50 @@ async function soundOf(src, parts, fade) {
         }
       }
     }
-    at += p.b - p.a;
-  }
+  } catch (e) { console.warn('sound', e); if (!music) return null; }
+  if (music) for (let c = 0; c < 2; c++) { const o = mix.getChannelData(c), m = music.getChannelData(c); for (let k = 0; k < o.length; k++) o[k] = Math.tanh(0.9 * o[k] + 1.5 * (m[k] || 0)); }
   return mix;
 }
 
-/** The best few moments, cut together in order, with a slow push in on each and a film look. */
-async function highlights(src, A, longest) {
-  const len = clamp(src.duration / 6, 1, 1.8), parts = [];
-  while (parts.length < 4) { const s = busiest(A.frames, len, parts); if (!s) break; parts.push({ a: s.a, b: Math.min(s.b, src.end) }); }
-  parts.sort((a, b) => a.a - b.a);
-  const sink = sinkFor(src, longest, 3, true), fps = 30, sound = await soundOf(src, parts, 0.08).catch(() => null);
+/** What comes in over what was there before. `k` goes from 0 to 1. */
+const TRANSITIONS = [
+  (x, old, w, h, k) => { x.globalAlpha = 1 - k; x.drawImage(old, 0, 0); x.globalAlpha = 1; },
+  (x, old, w, h, k) => { x.drawImage(old, -w * k * k * (3 - 2 * k), 0); },
+  (x, old, w, h, k) => { const z = 1 + 0.35 * k; x.globalAlpha = 1 - k; x.drawImage(old, (w - w * z) / 2, (h - h * z) / 2, w * z, h * z); x.globalAlpha = 1; },
+];
+
+/** The best few moments with the best photos between them, cut on the beat, with a slow push in on each and a film look. */
+async function highlights(src, A, longest, shots, wantMusic) {
+  const amount = A.frames.reduce((n, f) => n + f.move.amount, 0) / A.frames.length, style = styleFor(amount), beat = beatOf(style), fps = 30;
+  const len = Math.max(2, Math.round(clamp(src.duration / 6, 1, 1.8) / beat)) * beat, clips = [], parts = [];
+  while (clips.length < 4) { const s = busiest(A.frames, len, clips); if (!s) break; clips.push({ a: s.a, b: Math.min(s.b, src.end) }); }
+  const photos = shots.slice(0, 3);
+  for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
+  // Times are rounded to whole frames so the sound stays with the picture.
+  let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
+  const sink = sinkFor(src, longest, 3, true), sound = await soundOf(src, parts, total, wantMusic ? style : null).catch(e => { console.warn('sound', e); return null; });
+  const old = canvas(sink.w, sink.h), oldCtx = old.getContext('2d');
   return encode(sink.w, sink.h, fps, async function* (ctx, w, h) {
     for (const [pi, p] of parts.entries()) {
-      const n = Math.max(1, Math.round((p.b - p.a) * fps)), f = A.frames.reduce((x, y) => Math.abs(y.t - p.a) < Math.abs(x.t - p.a) ? y : x);
+      const f = p.shot?.f || A.frames.reduce((x, y) => Math.abs(y.t - p.a) < Math.abs(x.t - p.a) ? y : x);
       const s = subjectOf(f) || { x: 0.4, y: 0.4, w: 0.2, h: 0.2 }, cx = clamp(s.x + s.w / 2), cy = clamp(s.y + s.h / 2);
+      if (pi) oldCtx.drawImage(ctx.canvas, 0, 0);
+      const still = p.shot && await createImageBitmap(p.shot.blob, { resizeWidth: Math.round(w * 1.1), resizeQuality: 'high' });
+      const show = (img, i) => {
+        const k = i / p.n, z = pi % 2 ? 1.1 - 0.1 * k : 1 + 0.1 * k, W = img.width, H = img.height, bw = W / z, bh = H / z;
+        paint(ctx, img, w, h, 'film', { x: (W - bw) * cx, y: (H - bh) * cy, w: bw, h: bh });
+        if (pi && i < 8) TRANSITIONS[pi % 3](ctx, old, w, h, (i + 1) / 9);
+      };
+      if (still) { for (let i = 0; i < p.n; i++) { show(still, i); yield; } still.close(); continue; }
       let i = 0;
-      for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, k) => Math.min(p.a + k / fps, src.end - 0.001)))) {
-        const k = i / n, z = pi % 2 ? 1.1 - 0.1 * k : 1 + 0.1 * k, bw = w / z, bh = h / z;
-        if (g) { paint(ctx, g.canvas, w, h, 'film', { x: (w - bw) * cx, y: (h - bh) * cy, w: bw, h: bh }); yield; }
-        i++;
-      }
+      for await (const g of sink.canvasesAtTimestamps(Array.from({ length: p.n }, (_, k) => Math.min(p.a + k / fps, src.end - 0.001)))) { if (g) show(g.canvas, i); i++; yield; }
     }
   }, sound);
 }
 
 // ---------- A second opinion from Gemini Nano ----------
 
-export const JUDGE_PROMPT = n => `These are ${n} photos from the same short video, numbered 1 to ${n} in order. Pick the one that works best as a photo: a clear subject, a good expression with open eyes, nice timing and framing. Also list any that are clearly bad (subject blurred, eyes shut, subject missing or cut off).
+export const JUDGE_PROMPT = n => `These are ${n} photos from the same short video, numbered 1 to ${n}. Pick the one that works best as a photo: a clear subject, a good expression with open eyes, nice timing and framing. Also list any that are clearly bad (subject blurred, eyes shut, subject missing or cut off).
 Reply with exactly three lines and nothing else:
 BEST: <number>
 BAD: <numbers separated by commas, or none>
@@ -441,17 +521,17 @@ export function applyVerdict(shots, v) {
 /**
  * Makes everything. `emit` gets each finished item: {kind, title, type, blob, best?}. One that fails is skipped, so a
  * phone that can't make one sort of clip still gives the rest. `light` makes smaller photos and clips, for a video that was
- * too much for the phone the first time.
+ * too much for the phone the first time. `skip` lists kinds not to make.
  */
-export async function makeTake(blob, { emit, judge, light = false, progress = () => {} }) {
-  stopping = false;
+export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, taken = null, progress = () => {} }) {
+  stopping = false; filmed = taken ? new Date(taken) : null;
   const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
-  progress(0.02, 'Watching your video');
+  progress(0.02, src.duration > 120 ? 'Watching your video. It’s a long one, so this takes a while' : 'Watching your video');
   const A = await analyse(src, p => progress(0.02 + p * 0.48, 'Finding the best moments'));
   const best = pickBest(A.frames, Math.round(clamp(src.duration / 1.5, 3, 6)));
-  console.log(`${A.frames.length} frames, ${A.frames.filter(f => f.faces.length).length} with faces, ${best.length} chosen, ${Math.round(src.fps)} fps`);
-  const jobs = [], job = (label, fn) => jobs.push([label, fn]);
+  console.log(`${A.frames.length} frames, ${A.frames.filter(f => f.faces.length).length} with faces, ${best.length} chosen, ${Math.round(src.fps)} fps, ${src.width}x${src.height}${src.hdr ? ' HDR' : ''}`);
+  const jobs = [], job = (label, fn, kind) => { if (!skip.includes(kind)) jobs.push([label, fn]); };
   const photo = async (kind, title, c, extra) => emit({ kind, title, type: 'photo', width: c.width, height: c.height, blob: await toBlob(c), thumb: await thumb(c), ...extra });
   const clip = (kind, title, r) => emit({ kind, title, type: 'video', blob: r.blob, thumb: r.poster });
 
@@ -460,8 +540,8 @@ export async function makeTake(blob, { emit, judge, light = false, progress = ()
   const opened = async (s, use) => { const img = await createImageBitmap(s.blob); try { return await use(img); } finally { img.close(); } };
   job('Picking your best shots', async () => {
     const small = [];
-    for (const f of best) {
-      const sample = await full.getSample(await refine(src, f, A.step));
+    for (const first of best) {
+      const f = await refine(src, first, A.step), sample = await full.getSample(f.t);
       if (!sample) continue;
       const img = canvas(size.w, size.h);
       try { sample.draw(img.getContext('2d'), 0, 0, img.width, img.height); } finally { sample.close(); }
@@ -480,22 +560,21 @@ export async function makeTake(blob, { emit, judge, light = false, progress = ()
   job('Cropping in', async () => {
     let n = 0;
     for (const s of shots) {
-      const sub = subjectOf(s.f); if (!sub || n >= 2) continue;
-      const box = cropFor(sub, s.w, s.h, n ? 1 : 4 / 5);
+      const box = n < 2 && goodCrop(s.f, s.w, s.h, n ? 1 : 4 / 5); if (!box) continue;
       // Not worth offering if it's nearly the whole picture anyway.
       if (box.w * box.h > s.w * s.h * 0.72 || Math.min(box.w, box.h) < 240) continue;
       await opened(s, img => photo('crop', 'Smart crop', styled(img, null, box))); n++;
     }
-  });
+  }, 'crop');
   job('Trying some looks', async () => {
     const looks = [['mono', 'Black and white'], ['film', 'Film'], ['vivid', 'Vivid']];
     for (let i = 0; i < Math.min(looks.length, shots.length); i++) await opened(shots[i], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
-  });
-  job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); });
-  if (src.duration >= 5) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest)));
-  job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)));
-  if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)));
-  if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r); });
+  }, 'filter');
+  job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
+  if (src.duration >= 5) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music)), 'highlight');
+  job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
+  if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
+  if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r); }, 'fast');
 
   const clips = 4; let done = 0;
   const weight = j => /shots|Crop|looks|collage/i.test(j[0]) ? 1 : clips, total = jobs.reduce((n, j) => n + weight(j), 0);
@@ -505,5 +584,14 @@ export async function makeTake(blob, { emit, judge, light = false, progress = ()
     done += weight(j); await breathe(); check();
   }
   progress(1, 'Done');
-  return { duration: src.duration, width: src.width, height: src.height, failed, title, judged, analysis: A };
+  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, analysis: A };
+}
+
+/** One frame of the video as a full-size photo. */
+export async function grab(blob, time) {
+  const src = await open(blob), sample = await new MB.VideoSampleSink(src.video).getSample(clamp(time, src.start, src.end - 0.001));
+  if (!sample) throw new Error('No frame there');
+  const img = canvas(src.width, src.height);
+  try { sample.draw(img.getContext('2d'), 0, 0, img.width, img.height); } finally { sample.close(); }
+  return { blob: await toBlob(img), thumb: await thumb(img) };
 }

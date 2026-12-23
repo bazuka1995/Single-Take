@@ -5,7 +5,7 @@ W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/asset
 files={}
 mock='''window.App={_r(c,v){setTimeout(()=>fromApp('reply',{call:c,value:v}),50)},colours:()=>'{}',list(){return syncList()},ready(){fromApp('insets',{top:36,bottom:20,left:0,right:0});window._ready=1},record(){},pick(){},working(id){window._working=id},recording(f,u){window._recording=[f,u]},writeMeta(id,j){if(window._full)return false;F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])},
 remove(id){for(const k of Object.keys(F))if(k.startsWith(id))delete F[k]},share(i,n){window._shared=n},save(c,i,n,t){window._saved=n;this._r(c,n)},nanoStatus(c){this._r(c,window._nano||'download')},nanoDownload(c){window._nano='ready';this._r(c,true)},
-nanoAsk(c,p,q){window._asked=p.split('|').length;this._r(c,'BEST: 2\\nBAD: none\\nTITLE: Man walking off')},write(id,n,b,a){if(window._full)return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);put(id+'/'+n,b,a);return true}};
+nanoWarm(){},nanoAsk(c,p,q){window._asked=p.split('|').length;this._r(c,'BEST: 2\\nBAD: none\\nTITLE: Man walking off')},write(id,n,b,a){if(window._full)return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);put(id+'/'+n,b,a);return true}};
 const F={};window.F=F;window.video=(id,camera,more)=>{const t={id,created:+id.slice(1),taken:+id.slice(1),camera,done:false,title:'',items:[{name:'original.mp4',kind:'original',title:'Original video',type:'video',saved:camera}],...more};F[id+'/take.json']=JSON.stringify(t);return t};
 function syncList(){return JSON.stringify(Object.keys(F).filter(k=>k.endsWith('take.json')).map(k=>JSON.parse(F[k])).sort((a,b)=>b.created-a.created))}'''
 import base64
@@ -30,6 +30,8 @@ with sync_playwright() as p:
     n=pg.locator('#film .cell').count(); print('items',n)
     for i in range(n): pg.locator('#film .cell').nth(i).click(); pg.wait_for_timeout(500)
     pg.locator('#film .cell').nth(n-3).click(); pg.wait_for_timeout(1500); print(pg.inner_text('#label'), pg.evaluate("(()=>{const v=document.querySelectorAll('#pager .page')[%d].querySelector('video');return [v.videoWidth,v.paused,v.currentTime]})()"%(n-3)))
+    pg.locator('#film .cell').nth(n-1).click(); pg.wait_for_timeout(1500); pg.evaluate("document.querySelectorAll('#pager .page')[%d].querySelector('video').currentTime=3.2"%(n-1)); pg.wait_for_timeout(400); pg.screenshot(path=S+'/keep.png')
+    pg.click('#grab'); pg.wait_for_function("document.querySelectorAll('#film .cell').length>%d"%n); pg.wait_for_timeout(900); pg.screenshot(path=S+'/kept.png'); print('kept', pg.inner_text('#label'))
     pg.click('#saveAll'); pg.wait_for_timeout(500); pg.screenshot(path=S+'/4.png'); print(pg.inner_text('#toast')); pg.click('#share'); print(pg.evaluate('_shared'))
     print('back',pg.evaluate('goBack()')); pg.wait_for_timeout(4000); pg.screenshot(path=S+'/5.png')
     pg.locator('.take').first.click(); pg.click('#bin'); pg.wait_for_timeout(300); pg.screenshot(path=S+'/6.png'); pg.click('#ask .main'); pg.wait_for_timeout(300); print('left',pg.locator('.take').count(), pg.evaluate('goBack()'))

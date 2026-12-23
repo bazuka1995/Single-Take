@@ -8,7 +8,7 @@
 </head>
 <body>
 <main id="home" class="screen">
-  <header><h1>Single Take</h1></header>
+  <header><h1>Single Take</h1><button class="icon" id="gear" aria-label="What to make"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></header>
   <button id="now" class="now" hidden><span id="nowText"></span><span class="bar"><i></i></span></button>
   <div id="nano" class="nano" hidden><div><b>Use Gemini Nano</b><p>Your phone can download it to help choose your best shots. It runs on the phone.</p></div><button id="nanoGet">Download</button></div>
   <section id="empty" hidden>
@@ -29,14 +29,17 @@
   <div id="arrivals" class="strip"></div>
 </main>
 <main id="take" class="screen" hidden>
-  <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="takeTitle"></h2><button class="icon" id="bin" aria-label="Delete this take"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.500 11v5"/></svg></button></header>
+  <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="takeTitle"></h2><button id="select" class="text">Select</button><button class="icon" id="bin" aria-label="Delete this take"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.500 11v5"/></svg></button></header>
   <div id="unfinished" class="nano" hidden><div><b>Not finished</b><p></p></div><button id="finish">Try again</button></div>
   <div id="pager"></div>
-  <p id="label"></p>
+  <p id="label" aria-live="polite"></p>
+  <p id="by"></p>
+  <div id="keep" hidden><button class="icon" id="prev" aria-label="Back one frame"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="grab" class="soft">Keep this frame</button><button class="icon" id="next" aria-label="Forward one frame"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
   <div id="film" class="strip"></div>
   <footer><button id="share" class="soft">Share</button><button id="save" class="soft">Save</button><button id="saveAll" class="main">Save all</button></footer>
 </main>
 <dialog id="ask"><p></p><div><button value="no" class="text"></button><button value="yes" class="main"></button></div></dialog>
+<dialog id="opts"><h2>What to make</h2><p>Best shots are always made.</p><div id="kinds"></div><div><button class="main" id="optsDone">Done</button></div></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>
