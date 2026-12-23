@@ -21,7 +21,7 @@ adb shell am start -W -n $P/.MainActivity; sleep 5; send
 # The take has to be finished with the app off screen and the phone locked.
 sleep 25; shot 2-working; adb shell input keyevent HOME; sleep 3
 adb shell cmd statusbar expand-notifications; sleep 3; shot 2b-away; adb shell cmd statusbar collapse
-adb shell dumpsys activity services $P | grep -q 'isForeground=true' || { echo "Missing: the background service"; adb logcat -d -s SingleTake; exit 1; }
+adb shell dumpsys activity services $P | grep -q 'isForeground=true' || { echo "Missing: the background service"; adb logcat -d -s SingleTake | head -8; exit 1; }
 adb shell input keyevent SLEEP
 for i in $(seq 1 110); do
   sleep 10

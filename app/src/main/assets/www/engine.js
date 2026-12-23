@@ -182,15 +182,17 @@ function score(frames) {
     let people = 0;
     if (f.faces.length) {
       const area = f.faces.map(x => Math.sqrt(x.w * x.h)), total = area.reduce((a, b) => a + b, 0);
-      const avg = k => f.faces.reduce((s, x, j) => s + x[k] * area[j], 0) / total;
+      const avg = k => f.faces.reduce((s, x, j) => s + (k === 'beam' ? x.smile * (0.3 + 0.7 * x.eyes) : x[k]) * area[j], 0) / total;
       const cut = f.faces.some(x => x.x < 0.005 || x.y < 0.005 || x.x + x.w > 0.995 || x.y + x.h > 0.995);
       f.sharp *= 0.4 + 0.6 * clamp((avg('sharp') / topFace - 0.35) / 0.4);
-      people = 0.34 * avg('eyes') + 0.26 * avg('smile') + 0.2 * avg('facing') + 0.2 * f.faces.length / mostFaces - (cut ? 0.25 : 0);
+      // Smiling at the camera comes first. A smile with the eyes shut counts for much less.
+      people = 0.25 * avg('eyes') + 0.33 * avg('beam') + 0.28 * avg('facing') + 0.14 * f.faces.length / mostFaces - (cut ? 0.25 : 0);
     }
     f.people = people;
     const pets = f.objects.filter(isPet).map(o => 0.45 * clamp(o.score / 0.6) + 0.35 * clamp(Math.sqrt(o.w * o.h) / 0.45)
       + (o.x < 0.005 || o.y < 0.005 || o.x + o.w > 0.995 || o.y + o.h > 0.995 ? 0 : 0.2));
-    const subject = Math.max(people, 0, ...pets), thing = Math.max(0, ...f.objects.map(o => o.score));
+    // A person together with their pet beats either alone.
+    const pet = Math.max(0, ...pets), subject = Math.max(people, pet) + 0.15 * Math.max(0, Math.min(people, pet)), thing = Math.max(0, ...f.objects.map(o => o.score));
     f.score = (0.36 + 0.41 * rest) * f.sharp + who * subject + (0.12 + 0.17 * rest) * exposure + 0.33 * rest * thing + (0.06 + 0.09 * rest) * f.m.colour;
     f.action = 0.7 * move[i] + 0.3 * f.sharp + 0.3 * subject;
   });
@@ -230,7 +232,7 @@ async function refine(src, f, step) {
     near.push({ t: g.timestamp, canvas: g.canvas, s: crisp(g.canvas, box) * (1 - 0.05 * Math.abs(g.timestamp - f.t) / r) });
   if (!near.length) return f;
   // The frame that was on screen at f.t is the last one that started before it.
-  const own = near.filter(n => n.t <= f.t + 0.001).pop() || near[0], mood = a => a.reduce((n, x) => n + x.eyes + 0.6 * x.smile + 0.4 * x.facing, 0) / (a.length || 1);
+  const own = near.filter(n => n.t <= f.t + 0.001).pop() || near[0], mood = a => a.reduce((n, x) => n + x.eyes + 0.9 * x.smile + 0.7 * x.facing, 0) / (a.length || 1);
   let best = { ...f, t: own.t };
   for (const n of near.sort((a, b) => b.s - a.s).slice(0, 3)) {
     if (n === own || n.s < own.s * 1.08) break;
@@ -508,7 +510,7 @@ async function highlights(src, A, longest, shots, wantMusic) {
 
 // ---------- A second opinion from Gemini Nano ----------
 
-export const JUDGE_PROMPT = n => `These are ${n} photos from the same short video, numbered 1 to ${n}. Pick the one that works best as a photo: a clear subject, a good expression with open eyes, nice timing and framing. Also list any that are clearly bad (subject blurred, eyes shut, subject missing or cut off).
+export const JUDGE_PROMPT = n => `These are ${n} photos from the same short video, numbered 1 to ${n}. Pick the one that works best as a photo: a clear subject, people smiling and looking at the camera with open eyes, babies, children and pets at their best, nice timing and framing. Also list any that are clearly bad (subject blurred, eyes shut, subject missing or cut off).
 Reply with exactly three lines and nothing else:
 BEST: <number>
 BAD: <numbers separated by commas, or none>

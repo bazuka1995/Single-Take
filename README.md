@@ -9,7 +9,7 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 - **Share** one or more videos to Single Take from Google Photos or any other app.
 
 ## What comes out
-- **Best shots** (3 to 6): sharp, well exposed frames that differ from each other. With people in view it looks for open eyes, smiles and faces turned to the camera. The top pick gets a crown.
+- **Best shots** (3 to 6): sharp, well exposed frames that differ from each other. With people in view it looks first for smiles, faces turned to the camera and open eyes. Pets count as much as people, and a shot with both does best. The top pick gets a crown.
 - **Smart crops** around faces, people, animals or things.
 - **Looks**: black and white, film and vivid.
 - **Collage** of the best shots.

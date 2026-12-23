@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 
 /**
  * Keeps the app running while a take is being made and the person is elsewhere, with a notification that shows how far it
@@ -27,7 +26,8 @@ class Work : Service() {
         val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
             else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         try {
-            ServiceCompat.startForeground(this, RUNNING, running(this), type)
+            // Not through ServiceCompat, which drops the mediaProcessing type.
+            startForeground(RUNNING, running(this), type)
             running = this
             stayAwake()
         } catch (e: Exception) {
