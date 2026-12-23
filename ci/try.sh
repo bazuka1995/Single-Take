@@ -2,6 +2,14 @@
 # Runs the app on an emulator with a real video, and checks that a full set of photos and clips comes out.
 P=dev.singletake; D=/sdcard/Android/data/$P/files; mkdir -p tryout
 shot() { adb exec-out screencap -p > "tryout/$1.png"; }
+# However it ends, show what was on the screen.
+report() {
+  local code=$?
+  [ $code -ne 0 ] && { shot 9-failed; echo "On screen: $(adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | head -40 | tr '\n' ' ')"; adb shell dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp' | head -3; adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime:E | grep -v Canvas2D | tail -40; }
+  for f in tryout/*.png; do n=$(basename "$f" .png); ffmpeg -v error -y -i "$f" -vf scale=360:-2 -q:v 6 "tryout/$n.jpg" && echo "SHOT $n $(base64 -w0 "tryout/$n.jpg")"; done
+  exit $code
+}
+trap report EXIT
 adb install -r out/debug.apk || exit 1
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 adb shell cmd package query-activities --brief -a android.intent.action.SEND_MULTIPLE -t 'video/*' | grep -q $P || { echo "Missing: sharing several videos"; exit 1; }
@@ -47,7 +55,6 @@ echo "Saved to gallery: $SAVED"
 CLIPS=$(adb shell content query --uri content://media/external/video/media --projection _display_name:is_pending | grep SingleTake_ | grep -c is_pending=0)
 echo "Clips the gallery lists: $CLIPS"; [ "$CLIPS" -ge 4 ] || { echo "Missing: clips in the gallery"; exit 1; }
 tap "Share"; sleep 5; shot 5-share; adb shell input keyevent BACK
-for f in 0-closed 1-home 2-working 2b-away 3-take 4-saved 5-share; do ffmpeg -v error -y -i tryout/$f.png -vf scale=360:-2 -q:v 6 tryout/$f.jpg; echo "SHOT $f $(base64 -w0 tryout/$f.jpg)"; done
 adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime chromium cr_MediaCodecBridge > tryout/log.txt
 echo "$T" > tryout/take.json
 ID=$(echo "$T" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
@@ -63,7 +70,6 @@ adb shell pm grant $P android.permission.CAMERA; adb shell pm grant $P android.p
 adb logcat -c; BEFORE=$(gallery)
 adb shell am start -W -n $P/.MainActivity --ez testLenses true; sleep 10; shot 6-lenses
 tap Record; sleep 5; shot 7-filming; tap Stop; sleep 6; shot 8-after
-for f in 6-lenses 7-filming 8-after; do ffmpeg -v error -y -i tryout/$f.png -vf scale=360:-2 -q:v 6 tryout/$f.jpg; echo "SHOT $f $(base64 -w0 tryout/$f.jpg)"; done
 adb logcat -d -s SingleTake AndroidRuntime:E | tail -40
 [ "$(gallery)" -eq $((BEFORE + 2)) ] || { echo "Missing: both recordings in the gallery ($BEFORE, then $(gallery))"; exit 1; }
 adb pull "/sdcard/DCIM/Single Take" tryout/dcim >/dev/null
