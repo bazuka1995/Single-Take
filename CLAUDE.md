@@ -5,7 +5,7 @@ user; this file is what you need to work on it.
 
 ## State (24 Dec 2026, release v0.1.5)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all puts 14 items in the
-gallery, and the share sheet opens. **Not yet tried on a real phone.** The developer has a Pixel (model not known yet).
+gallery, and the share sheet opens. **Not yet tried on a real phone.** The developer has a Pixel 10 Pro Fold.
 
 Not tested anywhere, so suspect these first:
 - Gemini Nano's real replies (the emulator has no AICore; only `readVerdict` and a pretend reply have been tested)
@@ -61,8 +61,8 @@ repo on GitHub (CC BY 4.0) has clips with faces. Don't commit footage of people 
   passes. Put `[skip ci]` in the commit message for changes to notes only.
 - The version is the GitHub run number, so each release installs over the last. A local build is always version 1 and
   won't install over a release.
-- Claude's cloud workspace can't reach Google's Maven, so the Kotlin only compiles on GitHub. `gh run view --log` works
-  there but artifact downloads don't, which is why `ci/try.sh` prints its screenshots into the log as `SHOT name base64`.
+- Claude Code's cloud sessions can build the app: `ANDROID_HOME=/opt/android-sdk ./gradlew assembleDebug`. Regular chat
+  can't, so there the Kotlin only compiles on GitHub. Neither can download build artifacts, only job logs, which is why `ci/try.sh` prints its screenshots into the log as `SHOT name base64`.
 - The ML Kit GenAI API differs from many examples online: several images need `Content.Builder().image(..).text(..)`.
 - `app/debug.keystore` signs releases and is public. Fine for personal use. Changing it means uninstalling the app, which
   deletes its takes. A Play Store release needs a private key.

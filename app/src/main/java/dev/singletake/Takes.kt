@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /** Takes are folders in the app's private storage: the original video, everything made from it, and take.json. */
 class Takes(private val context: Context) {
@@ -24,29 +25,30 @@ class Takes(private val context: Context) {
         val out = JSONArray()
         root.listFiles().orEmpty().filter { it.isDirectory }.sortedByDescending { it.name }.forEach { dir ->
             val meta = File(dir, "take.json")
-            // No take.json means it was interrupted before anything was finished.
-            if (meta.exists()) runCatching { out.put(JSONObject(meta.readText())) } else if (dir.name != current) dir.deleteRecursively()
+            // No take.json means nothing is finished yet: still waiting its turn, or left over from when the app was last closed.
+            if (meta.exists()) runCatching { out.put(JSONObject(meta.readText())) } else if (dir.name !in inProgress) dir.deleteRecursively()
         }
         return out.toString()
     }
 
-    var current = ""
+    /** Every video brought in since the app opened. Several can be waiting at once, so all of them are kept. */
+    private val inProgress = ConcurrentHashMap.newKeySet<String>()
 
     fun add(input: InputStream, extension: String): Pair<String, String> {
         val id = "t" + System.currentTimeMillis()
-        current = id
+        inProgress.add(id)
         val name = "original.$extension"
         val file = file(id, name)
         file.parentFile!!.mkdirs()
         try {
             input.use { from -> file.outputStream().use { from.copyTo(it, 1 shl 20) } }
         } catch (e: Throwable) {
-            file.parentFile!!.deleteRecursively(); throw e
+            delete(id); throw e
         }
         return id to name
     }
 
-    fun delete(id: String) { file(id, "x").parentFile!!.deleteRecursively() }
+    fun delete(id: String) { file(id, "x").parentFile!!.deleteRecursively(); inProgress.remove(id) }
 
     /** Copies one item to Pictures/Single Take or Movies/Single Take, where the gallery shows it. */
     fun saveToGallery(id: String, name: String) {
