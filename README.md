@@ -16,7 +16,9 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 - **Highlights**: the busiest moments cut together, with their sound (videos of 5 seconds or more).
 - **Boomerang**, **slow motion** around the peak of the action, and **fast forward** (5 seconds or more).
 
-Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take".
+Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
+
+Keep the app open while it works. If it gets closed, the take is marked *Not finished*: open it and tap *Try again*.
 
 ## Gemini Nano
 On phones where AICore offers the ML Kit Prompt API (such as Pixel 9 and newer), Gemini Nano looks at the finalists, chooses the top pick, drops weak ones and names the take. Without it the app's own scoring decides.

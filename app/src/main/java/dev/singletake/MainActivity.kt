@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -11,10 +12,14 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
+import android.system.ErrnoException
+import android.system.OsConstants
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -49,23 +54,47 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private var ready = false
     private val waiting = ArrayDeque<String>()
-    private val capture by lazy { File(File(cacheDir, "camera").apply { mkdirs() }, "recording.mp4") }
+    private val recordings by lazy { File(filesDir, "camera").apply { mkdirs() } }
+    /** What the camera app is writing to. Each recording has its own file, so nothing else can delete it. */
+    private var capture: File? = null
+    /** The take being made, so it can be named if the page crashes. */
+    @Volatile private var working = ""
 
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::importVideo) }
     private val camera = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val file = capture; capture = null
+        val elsewhere = result.data?.data
         when {
-            capture.length() > 0 -> bringIn("mp4") { capture.inputStream() }
+            file != null && file.length() > 0 -> if (result.resultCode == RESULT_OK) useRecording(file) else send("unsure", JSONObject().put("file", file.name))
             // Some camera apps save it themselves and only say where.
-            result.resultCode == RESULT_OK && result.data?.data != null -> importVideo(result.data!!.data!!)
+            result.resultCode == RESULT_OK && elsewhere != null -> importVideo(elsewhere)
+            result.resultCode == RESULT_OK -> problem("The camera didn't return a video.")
         }
+        if (file != null && file.length() == 0L) file.delete()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debug)
+        capture = savedInstanceState?.getString("capture")?.let { File(recordings, it) }
+        startPage()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                web.evaluateJavascript("window.goBack ? window.goBack() : false") { if (it != "true") moveTaskToBack(true) }
+            }
+        })
+        if (savedInstanceState == null) {
+            // Anything still here was recorded, but the app closed before it was brought in.
+            recordings.listFiles().orEmpty().forEach { if (it.length() > 0) send("unsure", JSONObject().put("file", it.name)) else it.delete() }
+            take(intent)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun startPage() {
+        ready = false
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -87,13 +116,18 @@ class MainActivity : ComponentActivity() {
             send("insets", JSONObject().put("top", b.top / d).put("bottom", b.bottom / d).put("left", b.left / d).put("right", b.right / d))
             insets
         }
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                web.evaluateJavascript("window.goBack ? window.goBack() : false") { if (it != "true") moveTaskToBack(true) }
-            }
-        })
         web.loadUrl("https://$HOST/index.html")
-        if (savedInstanceState == null) take(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) } }
+
+    override fun onStart() { super.onStart(); send("shown", JSONObject()) }
+
+    override fun onStop() { send("hidden", JSONObject()); super.onStop() }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        web.settings.textZoom = (newConfig.fontScale * 100).toInt()
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); take(intent) }
@@ -107,43 +141,61 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::importVideo)
         val test = intent.getStringExtra("testFile")
-        if (BuildConfig.DEBUG && test != null) bringIn("mp4") { File(getExternalFilesDir(null), test).inputStream() }
+        if (BuildConfig.DEBUG && test != null) {
+            // Goes the way a finished recording does.
+            val file = File(recordings, "recording-test.mp4")
+            File(getExternalFilesDir(null), test).copyTo(file, overwrite = true)
+            useRecording(file)
+        }
     }
 
     private fun importVideo(uri: Uri) {
         // Only things other apps chose to share, never a path into this app's own files.
-        if (uri.scheme != "content" || uri.authority == "$packageName.files") return send("problem", JSONObject().put("text", "That video couldn't be opened."))
+        if (uri.scheme != "content" || uri.authority == "$packageName.files") return problem("That video couldn't be opened.")
         val type = runCatching { contentResolver.getType(uri) }.getOrNull()
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.takeIf { it.matches(Regex("[a-z0-9]{2,4}")) } ?: "mp4"
         bringIn(ext) { contentResolver.openInputStream(uri) ?: error("Nothing there") }
     }
 
-    private fun bringIn(ext: String, open: () -> InputStream) {
+    private fun problem(text: String) = send("problem", JSONObject().put("text", text))
+
+    private fun useRecording(file: File) = bringIn("mp4", file) { file.inputStream() }
+
+    /** Copies a video into a new take. A [recording] exists nowhere else, so it also goes to the gallery straight away. */
+    private fun bringIn(ext: String, recording: File? = null, open: () -> InputStream) {
         send("opening", JSONObject())
         scope.launch {
             try {
-                val (id, name) = withContext(Dispatchers.IO) {
-                    takes.add(open(), ext).also { (i, n) ->
-                        capture.delete()
-                        if (takes.file(i, n).length() > MAX_BYTES) { takes.delete(i); error("too long") }
-                    }
+                val take = withContext(Dispatchers.IO) {
+                    val take = takes.add(open(), ext, recording != null)
+                    val id = take.getString("id")
+                    val item = take.getJSONArray("items").getJSONObject(0)
+                    if (recording != null) {
+                        runCatching { takes.saveToGallery(id, item.getString("name"), take.getLong("taken")) }
+                            .onSuccess { item.put("saved", true); takes.writeMeta(id, take.toString()) }
+                            .onFailure { Log.w("SingleTake", "gallery", it) }
+                        recording.delete()
+                    } else if (takes.file(id, item.getString("name")).length() > MAX_BYTES) { takes.delete(id); error("too long") }
+                    take
                 }
-                send("video", JSONObject().put("id", id).put("name", name))
+                send("video", take)
             } catch (e: Exception) {
                 Log.w("SingleTake", "import", e)
-                send("problem", JSONObject().put("text", if (e.message == "too long") "That video is too big. Trim it first." else "That video couldn't be opened."))
+                val full = generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
+                problem(if (e.message == "too long") "That video is too big. Trim it first." else if (full) "Your phone is out of space." else "That video couldn't be opened.")
             }
         }
     }
 
     private fun record() {
-        capture.delete(); capture.createNewFile()
-        val uri = FileProvider.getUriForFile(this, "$packageName.files", capture)
+        val file = File(recordings, "recording-${System.currentTimeMillis()}.mp4").apply { createNewFile() }
+        capture = file
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
         val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
             .putExtra(MediaStore.EXTRA_OUTPUT, uri).putExtra(MediaStore.EXTRA_DURATION_LIMIT, 15).putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
             .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = ClipData.newRawUri("", uri)
-        runCatching { camera.launch(intent) }.onFailure { send("problem", JSONObject().put("text", "No camera app answered.")) }
+        runCatching { camera.launch(intent) }.onFailure { capture = null; file.delete(); problem("No camera app answered.") }
     }
 
     private fun share(id: String, names: List<String>) {
@@ -179,11 +231,24 @@ class MainActivity : ComponentActivity() {
             FileOutputStream(takes.file(id, name), append).use { it.write(Base64.decode(base64, Base64.DEFAULT)) }; true
         }.getOrElse { Log.w("SingleTake", "write", it); false }
         @JavascriptInterface fun share(id: String, names: String) = runOnUiThread { this@MainActivity.share(id, names.split(',')) }
-        @JavascriptInterface fun save(call: String, id: String, names: String) {
-            scope.launch(Dispatchers.IO) { reply(call, names.split(',').count { n -> runCatching { takes.saveToGallery(id, n) }.onFailure { Log.w("SingleTake", "save", it) }.isSuccess }) }
+        @JavascriptInterface fun writeMeta(id: String, json: String): Boolean = runCatching { takes.writeMeta(id, json); true }
+            .getOrElse { Log.w("SingleTake", "write", it); false }
+        @JavascriptInterface fun removeFiles(id: String, names: String) = takes.deleteFiles(id, names.split(','))
+        /** Whether to keep a recording the camera handed back without saying it was wanted. */
+        @JavascriptInterface fun recording(name: String, use: Boolean) = runOnUiThread {
+            val file = File(recordings, File(name).name)
+            if (use) useRecording(file) else file.delete()
         }
-        @JavascriptInterface fun keepAwake(on: Boolean) = runOnUiThread {
-            window.run { if (on) addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        /** Replies with the names that reached the gallery. */
+        @JavascriptInterface fun save(call: String, id: String, names: String, taken: String) {
+            scope.launch(Dispatchers.IO) {
+                reply(call, names.split(',').filter { n -> runCatching { takes.saveToGallery(id, n, taken.toLong()) }.onFailure { Log.w("SingleTake", "save", it) }.isSuccess }.joinToString(","))
+            }
+        }
+        /** The take being made, or "" when there's nothing to do. The screen stays on meanwhile. */
+        @JavascriptInterface fun working(id: String) = runOnUiThread {
+            working = id
+            window.run { if (id != "") addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
         @JavascriptInterface fun nanoStatus(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.status()) } }
         @JavascriptInterface fun nanoDownload(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.download()) } }
@@ -206,6 +271,20 @@ class MainActivity : ComponentActivity() {
 
     /** Serves the page and the takes from inside the app. Nothing here goes to the internet. */
     private inner class Client : WebViewClient() {
+        /** The page runs in its own process, which Android stops if a video needs too much memory. Start a new one. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            Log.w("SingleTake", "page gone, crashed=${detail.didCrash()}")
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+            if (view === web) {
+                val id = working; working = ""
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                startPage()
+                send("crashed", JSONObject().put("id", id))
+            }
+            return true
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.host != HOST
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {

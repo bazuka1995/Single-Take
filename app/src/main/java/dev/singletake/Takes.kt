@@ -2,18 +2,34 @@ package dev.singletake
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
+import android.util.Size
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 
-/** Takes are folders in the app's private storage: the original video, everything made from it, and take.json. */
+/**
+ * Takes are folders in the app's private storage: the original video, everything made from it, and take.json.
+ * take.json is written as soon as the video is in, with done = false, so nothing is lost if the app is closed.
+ */
 class Takes(private val context: Context) {
     private val root = File(context.filesDir, "takes").apply { mkdirs() }
+
+    /** Videos still being copied in. They have no take.json yet. */
+    private val copying = ConcurrentHashMap.newKeySet<String>()
 
     /** Only plain names, so a page can never reach outside its folder. */
     fun file(id: String, name: String): File {
@@ -23,45 +39,89 @@ class Takes(private val context: Context) {
 
     fun list(): String {
         val out = JSONArray()
-        root.listFiles().orEmpty().filter { it.isDirectory }.sortedByDescending { it.name }.forEach { dir ->
-            val meta = File(dir, "take.json")
-            // No take.json means nothing is finished yet: still waiting its turn, or left over from when the app was last closed.
-            if (meta.exists()) runCatching { out.put(JSONObject(meta.readText())) } else if (dir.name !in inProgress) dir.deleteRecursively()
+        root.listFiles().orEmpty().filter { it.isDirectory && it.name !in copying }.sortedByDescending { it.name }.forEach { dir ->
+            val meta = File(dir, META)
+            val take = if (meta.exists()) runCatching { JSONObject(meta.readText()) }.getOrNull() else null
+            when {
+                take != null -> out.put(take)
+                // Unreadable: start again from the original rather than hide it.
+                meta.exists() -> runCatching { out.put(describe(dir.name, camera = true)) }
+                // The copy was cut short, so there's no whole video here.
+                else -> dir.deleteRecursively()
+            }
         }
         return out.toString()
     }
 
-    /** Every video brought in since the app opened. Several can be waiting at once, so all of them are kept. */
-    private val inProgress = ConcurrentHashMap.newKeySet<String>()
-
-    fun add(input: InputStream, extension: String): Pair<String, String> {
+    /** Copies a video in and returns its take.json. */
+    fun add(input: InputStream, extension: String, camera: Boolean): JSONObject {
         val id = "t" + System.currentTimeMillis()
-        inProgress.add(id)
-        val name = "original.$extension"
-        val file = file(id, name)
-        file.parentFile!!.mkdirs()
+        copying.add(id)
         try {
+            val file = file(id, "original.$extension")
+            file.parentFile!!.mkdirs()
             input.use { from -> file.outputStream().use { from.copyTo(it, 1 shl 20) } }
+            runCatching {
+                val picture = ThumbnailUtils.createVideoThumbnail(file, Size(512, 512), null)
+                file(id, ORIGINAL_THUMB).outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+            }.onFailure { Log.w("SingleTake", "thumbnail", it) }
+            val take = describe(id, camera)
+            writeMeta(id, take.toString())
+            return take
         } catch (e: Throwable) {
             delete(id); throw e
+        } finally {
+            copying.remove(id)
         }
-        return id to name
     }
 
-    fun delete(id: String) { file(id, "x").parentFile!!.deleteRecursively(); inProgress.remove(id) }
+    /** A take.json with nothing made yet. */
+    private fun describe(id: String, camera: Boolean): JSONObject {
+        val original = File(root, id).listFiles().orEmpty().first { it.name.startsWith("original.") && it.extension != "jpg" }
+        val item = JSONObject().put("name", original.name).put("kind", "original").put("title", "Original video").put("type", "video")
+        if (file(id, ORIGINAL_THUMB).exists()) item.put("thumb", ORIGINAL_THUMB)
+        val created = id.drop(1).toLong()
+        return JSONObject().put("id", id).put("created", created).put("taken", takenAt(original) ?: created)
+            .put("camera", camera).put("done", false).put("title", "").put("items", JSONArray().put(item))
+    }
 
-    /** Copies one item to Pictures/Single Take or Movies/Single Take, where the gallery shows it. */
-    fun saveToGallery(id: String, name: String) {
+    /** When the video was filmed, if it says. */
+    private fun takenAt(video: File): Long? = runCatching {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(video.path)
+            val text = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE) ?: return null
+            val format = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+            // Videos with no date come out as 1904 or 1970.
+            format.parse(text)!!.time.takeIf { it in 946_684_800_000..System.currentTimeMillis() }
+        } finally { r.release() }
+    }.getOrNull()
+
+    /** Written beside the old one and swapped in, so running out of space can't leave half a file. */
+    fun writeMeta(id: String, json: String) {
+        val next = file(id, "next.json")
+        next.writeText(json)
+        check(next.renameTo(file(id, META))) { "Couldn't write take.json" }
+    }
+
+    fun delete(id: String) { file(id, "x").parentFile!!.deleteRecursively() }
+
+    fun deleteFiles(id: String, names: List<String>) = names.forEach { file(id, it).delete() }
+
+    /** Copies one item to DCIM/Single Take, dated when the video was filmed so the gallery files it there. */
+    fun saveToGallery(id: String, name: String, taken: Long) {
         val file = file(id, name)
-        val video = !name.endsWith(".jpg")
+        val photo = name.endsWith(".jpg")
+        if (photo) runCatching { stamp(file, taken) }.onFailure { Log.w("SingleTake", "date", it) }
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "SingleTake_${id.drop(1)}_$name")
             put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(name))
-            put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/Single Take")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DCIM + "/Single Take")
+            put(MediaStore.MediaColumns.DATE_TAKEN, taken)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val into = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val into = if (photo) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val uri: Uri = resolver.insert(into, values) ?: error("The gallery didn't accept it")
         try {
             resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }
@@ -71,7 +131,20 @@ class Takes(private val context: Context) {
         }
     }
 
+    private fun stamp(photo: File, taken: Long) {
+        val exif = ExifInterface(photo.path)
+        if (exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) != null) return
+        val at = Date(taken)
+        val text = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(at)
+        exif.setAttribute(ExifInterface.TAG_DATETIME, text)
+        exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, text)
+        exif.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, SimpleDateFormat("XXX", Locale.US).format(at))
+        exif.saveAttributes()
+    }
+
     companion object {
+        private const val META = "take.json"
+        private const val ORIGINAL_THUMB = "original-t.jpg"
         private val SAFE = Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9]+)?")
         fun mimeOf(name: String) = when (name.substringAfterLast('.')) {
             "jpg" -> "image/jpeg"; "html" -> "text/html"; "js", "mjs" -> "text/javascript"; "css" -> "text/css"

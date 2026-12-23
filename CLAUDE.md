@@ -11,6 +11,8 @@ Not tested anywhere, so suspect these first:
 - Gemini Nano's real replies (the emulator has no AICore; only `readVerdict` and a pretend reply have been tested)
 - recording through the camera app, and choosing or sharing in a video from another app (the emulator test uses a debug-only
   `testFile` extra that skips `importVideo`)
+- the page crashing for lack of memory (`onRenderProcessGone`): the restart and the lighter second try have only been
+  tried with a pretend crash
 - speed, heat and memory with 4K, and how HDR video looks
 - H.264 encoding on a phone: the emulator fell back to VP9. Desktop Chrome does use H.264.
 
@@ -25,7 +27,8 @@ Not tested anywhere, so suspect these first:
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
 - `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them.
-- A take is a folder, `files/takes/<id>/`: the original, the items, `-t.jpg` thumbnails and `take.json`.
+- A take is a folder, `files/takes/<id>/`: the original, the items, `-t.jpg` thumbnails and `take.json`. `take.json` exists
+  from the moment the video is in, with `done: false` until everything is made. No `take.json` means a half-copied video.
 
 ## Why it's like this
 - **A web page inside a native shell**, so the whole engine can be tested in desktop Chrome with no phone. WebCodecs uses
@@ -37,12 +40,18 @@ Not tested anywhere, so suspect these first:
 - **`breathe` uses MessageChannel**, not setTimeout, which is slowed right down when the app is in the background.
 - **Face sharpness is measured separately**: a blurred person in front of a crisp wall used to win. Frames scoring under
   72% of the best are dropped, which removes empty scenes after people leave.
+- **Recordings are never thrown away**: they go to the gallery before any work starts, and their take stays even if nothing
+  could be made. Videos chosen or shared in are in the gallery already, so a failed one is removed.
+- **One full-size picture open at a time**: at 4K each is 33 MB, so best shots are kept as JPEGs. After a memory crash the
+  take is marked `light` and made smaller.
+- **Faces and pets count by how long they're in view**, so one stray face can't push every other frame out.
+- **Slow motion only shows real frames** at 50 fps and up. Below that it blends only when almost nothing moved.
 - **Each job fails alone**: one clip that can't be made doesn't lose the rest.
 - **Nano is optional everywhere**: 30 s limit, and any odd reply is ignored in favour of our own scoring.
 - Boomerang frames are all held in memory, so they stay at about 720p.
 
 ## Known limits
-- Slow motion mixes neighbouring frames, so fast movement ghosts on 30 fps video. Real frame interpolation would fix it.
+- Slow motion of fast movement looks choppy on 30 fps video. Real frame interpolation would fix it; so does filming at 60.
 - Only the original has its full sound; highlights keep theirs, the other clips are silent.
 - `centernet` finds objects weakly. Crops of things and animals have had little testing.
 
@@ -55,6 +64,14 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
 Without a GPU the analysis takes 1 to 3 minutes for a 10 s clip; that says nothing about a phone. Look at the pictures,
 not just the exit code. Use a clip of 5 s or more, or highlights and fast forward are skipped. Intel's `sample-videos`
 repo on GitHub (CC BY 4.0) has clips with faces. Don't commit footage of people here.
+
+## Testing on the phone
+Only from a computer with the phone on USB (cloud sessions can't reach it). USB debugging must be on.
+- A local build has to carry the installed release's number, or Android refuses it or blocks the next release:
+  `GITHUB_RUN_NUMBER=<number in the latest release tag> ./gradlew assembleRelease`, then
+  `adb install -r app/build/outputs/apk/release/app-release.apk`. Use the release build; both are signed with the shared key.
+- `adb logcat -s SingleTake SingleTakeWeb AndroidRuntime` shows what the engine chose and what failed.
+- The debug build allows `chrome://inspect` and `run-as`.
 
 ## Building and releasing
 - Every push to `main` builds, runs `ci/try.sh` on an emulator (about 10 to 20 minutes) and **publishes a release** if it

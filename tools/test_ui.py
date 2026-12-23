@@ -3,10 +3,11 @@ import sys,os,mimetypes
 from playwright.sync_api import sync_playwright
 W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/assets/www'); vid=sys.argv[1]; S=sys.argv[2]; os.makedirs(S,exist_ok=True)
 files={}
-mock='''window.App={_r(c,v){setTimeout(()=>fromApp('reply',{call:c,value:v}),50)},colours:()=>'{}',list(){return syncList()},ready(){fromApp('insets',{top:36,bottom:20,left:0,right:0});window._ready=1},record(){},pick(){},keepAwake(){},
-remove(id){for(const k of Object.keys(F))if(k.startsWith(id))delete F[k]},share(i,n){window._shared=n},save(c,i,n){this._r(c,n.split(',').length)},nanoStatus(c){this._r(c,window._nano||'download')},nanoDownload(c){window._nano='ready';this._r(c,true)},
-nanoAsk(c,p,q){window._asked=p.split('|').length;this._r(c,'BEST: 2\\nBAD: none\\nTITLE: Man walking off')},write(id,n,b,a){F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);put(id+'/'+n,b,a);return true}};
-const F={};window.F=F;function syncList(){return JSON.stringify(Object.keys(F).filter(k=>k.endsWith('take.json')).map(k=>JSON.parse(F[k])).sort((a,b)=>b.created-a.created))}'''
+mock='''window.App={_r(c,v){setTimeout(()=>fromApp('reply',{call:c,value:v}),50)},colours:()=>'{}',list(){return syncList()},ready(){fromApp('insets',{top:36,bottom:20,left:0,right:0});window._ready=1},record(){},pick(){},working(id){window._working=id},recording(f,u){window._recording=[f,u]},writeMeta(id,j){if(window._full)return false;F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])},
+remove(id){for(const k of Object.keys(F))if(k.startsWith(id))delete F[k]},share(i,n){window._shared=n},save(c,i,n,t){window._saved=n;this._r(c,n)},nanoStatus(c){this._r(c,window._nano||'download')},nanoDownload(c){window._nano='ready';this._r(c,true)},
+nanoAsk(c,p,q){window._asked=p.split('|').length;this._r(c,'BEST: 2\\nBAD: none\\nTITLE: Man walking off')},write(id,n,b,a){if(window._full)return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);put(id+'/'+n,b,a);return true}};
+const F={};window.F=F;window.video=(id,camera,more)=>{const t={id,created:+id.slice(1),taken:+id.slice(1),camera,done:false,title:'',items:[{name:'original.mp4',kind:'original',title:'Original video',type:'video',saved:camera}],...more};F[id+'/take.json']=JSON.stringify(t);return t};
+function syncList(){return JSON.stringify(Object.keys(F).filter(k=>k.endsWith('take.json')).map(k=>JSON.parse(F[k])).sort((a,b)=>b.created-a.created))}'''
 import base64
 def put(k,b,a): files[k]=(files.get(k,b'') if a else b'')+base64.b64decode(b)
 with sync_playwright() as p:
@@ -24,7 +25,7 @@ with sync_playwright() as p:
         r.fulfill(path=f,content_type='text/javascript' if f.endswith('js') else (mimetypes.guess_type(f)[0] or 'application/octet-stream'))
     pg.route('https://app.local/**',h); pg.set_default_timeout(400000); pg.goto('https://app.local/index.html'); pg.wait_for_function('window._ready'); pg.wait_for_timeout(500)
     pg.screenshot(path=S+'/1.png'); pg.click('#nanoGet'); pg.wait_for_timeout(400)
-    pg.evaluate("fromApp('video',{id:'t1766520000000',name:'original.mp4'})"); pg.wait_for_function("document.querySelectorAll('#arrivals .cell').length>4"); pg.screenshot(path=S+'/2.png')
+    pg.evaluate("fromApp('video',video('t1766520000000',true))"); pg.wait_for_function("document.querySelectorAll('#arrivals .cell').length>4"); pg.screenshot(path=S+'/2.png')
     pg.wait_for_selector('#take:not([hidden])'); pg.wait_for_timeout(1500); pg.screenshot(path=S+'/3.png'); print('asked',pg.evaluate('_asked'))
     n=pg.locator('#film .cell').count(); print('items',n)
     for i in range(n): pg.locator('#film .cell').nth(i).click(); pg.wait_for_timeout(500)

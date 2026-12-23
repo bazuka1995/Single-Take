@@ -29,7 +29,7 @@ footer{display:flex;gap:8px;padding:12px 16px calc(16px + var(--b))}footer butto
 #empty:not([hidden])~#takes{display:none}
 .fan{position:relative;width:200px;height:150px;margin-bottom:28px}.fan i{position:absolute;left:58px;top:14px;width:84px;height:112px;border-radius:18px;background:var(--soft);transform-origin:50% 130%}
 .fan i:nth-child(1){transform:rotate(-20deg);background:var(--tile)}.fan i:nth-child(2){transform:rotate(20deg);background:var(--pick)}.fan i:nth-child(3){background:var(--main)}
-.now,.nano{margin:0 16px 12px;padding:16px 18px;border-radius:24px;background:var(--soft);color:var(--onsoft)}.now{font-weight:500}.now .bar{margin:12px 0 0}
+.now,.nano{margin:0 16px 12px;padding:16px 18px;border-radius:24px;background:var(--soft);color:var(--onsoft)}.now{display:block;height:auto;text-align:left;white-space:normal;font-size:16px;line-height:1.45}.now .bar{display:block;margin:12px 0 0}.now:disabled{opacity:1}
 .nano{display:flex;align-items:center;gap:12px}.nano div{flex:1}.nano b{font-weight:500}.nano p{font-size:14px;line-height:1.4}.nano button{background:var(--main);color:var(--on);height:44px;padding:0 18px}
 .bar{height:6px;border-radius:3px;background:color-mix(in srgb,var(--main) 22%,transparent);overflow:hidden;margin:0 24px;flex:none}.bar i{display:block;height:100%;width:0;border-radius:3px;background:var(--main);transition:width .3s}
 .stage{flex:1;min-height:0;padding:0 16px;display:flex;align-items:center;justify-content:center}.stage video{max-width:100%;max-height:100%;border-radius:24px;background:var(--tile)}
@@ -48,3 +48,4 @@ dialog{margin:auto;border:0;border-radius:28px;padding:24px;background:var(--bg)
 #toast{position:fixed;left:50%;bottom:calc(92px + var(--b));transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:16px;font-size:15px;width:max-content;max-width:88vw;text-align:center;opacity:0;pointer-events:none;transition:.25s}#toast.on{opacity:1;transform:translate(-50%,0)}
 @media (orientation:landscape) and (max-height:520px){#home header{padding:12px 20px 8px}#label{display:none}.cell{width:48px;height:52px}.strip{padding:8px 16px}#arrivals{height:76px;padding-bottom:8px}#step{padding:8px}.fan{display:none}footer{padding-top:4px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#stay{text-align:center;font-size:14px;color:var(--dim);padding:14px 24px 0}#stop{align-self:center;flex:none;height:44px;margin-top:4px}
