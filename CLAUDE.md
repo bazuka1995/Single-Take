@@ -8,6 +8,7 @@ Working on an Android 15 emulator with a real 720p video: every kind of item is 
 gallery, and the share sheet opens. **Not yet tried on a real phone.** The developer has a Pixel 10 Pro Fold.
 
 Not tested anywhere, so suspect these first:
+- how the made-up highlight music sounds: only its level was checked, nobody has listened to it
 - Gemini Nano's real replies (the emulator has no AICore; only `readVerdict` and a pretend reply have been tested)
 - recording through the camera app, and choosing or sharing in a video from another app (the emulator test uses a debug-only
   `testFile` extra that skips `importVideo`)
@@ -24,6 +25,7 @@ Not tested anywhere, so suspect these first:
 ## Map
 - `app/src/main/assets/www/engine.js`: all the AI and media work. `makeTake` is the entry point; `emit` gets each item.
   Order: `open` → `analyse` (up to 90 frames) → `score` → `pickBest` → `refine` → Nano's verdict → photos → clips.
+- `music.js`: composes the highlight music. `highlights` cuts to its beat.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
 - `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them.
@@ -45,7 +47,9 @@ Not tested anywhere, so suspect these first:
 - **One full-size picture open at a time**: at 4K each is 33 MB, so best shots are kept as JPEGs. After a memory crash the
   take is marked `light` and made smaller.
 - **Faces and pets count by how long they're in view**, so one stray face can't push every other frame out.
-- **Slow motion only shows real frames** at 50 fps and up. Below that it blends only when almost nothing moved.
+- **Slow motion only shows real frames** at 50 fps and up. Below that it blends only when almost nothing moved. It goes by
+  each frame's own time (`slowPlan`), because phones change frame rate with the light.
+- **Dismissing a question never deletes anything**: `confirm` gives null then, and only a tapped button counts.
 - **Each job fails alone**: one clip that can't be made doesn't lose the rest.
 - **Nano is optional everywhere**: 30 s limit, and any odd reply is ignored in favour of our own scoring.
 - Boomerang frames are all held in memory, so they stay at about 720p.
@@ -87,4 +91,4 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 ## Next, probably
 1. Hear how it does on the Pixel: speed, picks, whether Nano's titles and choices are any good.
 2. Fix whatever that turns up from the untested list above.
-3. Ideas not asked for yet: better slow motion, music on highlights, choosing which kinds of item to make.
+3. Ideas not asked for yet: an Edit button, warning about very long videos before starting, skipping near-identical shots.

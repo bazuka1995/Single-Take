@@ -11,7 +11,7 @@ window.fromApp = (event, d) => {
   if (event === 'opening') { opening++; showNow(); }
   if (event === 'problem') { if (opening) opening--; showNow(); toast(d.text); }
   if (event === 'video') { if (opening) opening--; add(d); }
-  if (event === 'unsure') confirm('There’s a recording that wasn’t confirmed. Make a take from it?', 'Delete it', 'Use it').then(yes => App.recording(d.file, yes));
+  if (event === 'unsure') { unsure.push(d.file); askUnsure(); }
   if (event === 'crashed') crashed(d.id);
   if (event === 'hidden') quiet();
   if (event === 'shown') { if (screen === 'work') $('source').play().catch(() => {}); if (screen === 'take') playing()?.play().catch(() => {}); }
@@ -41,13 +41,27 @@ function show(s) {
   if (s === 'home') { open = null; clearPager(); drawHome(); }
   if (s === 'work') $('source').play().catch(() => {});
 }
+let answer = null;
+/** Asks a question. Gives true or false for a button, or null if it was dismissed, which must never do anything final. */
 function confirm(text, no, yes) {
   const d = $('ask'), [n, y] = d.querySelectorAll('button');
-  if (d.open) d.close('no');
-  d.querySelector('p').textContent = text; n.textContent = no; y.textContent = yes; d.returnValue = 'no'; d.showModal();
-  return new Promise(ok => { d.onclose = () => ok(d.returnValue === 'yes'); });
+  answer?.(null);
+  d.querySelector('p').textContent = text; n.textContent = no; y.textContent = yes;
+  if (!d.open) d.showModal();
+  return new Promise(ok => { answer = v => { answer = null; if (d.open && v !== null) d.close(); ok(v); }; });
 }
-window.goBack = () => { for (const d of [$('ask'), $('opts')]) if (d.open) { d.close('no'); return true; } if (picked) { pick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
+/** Recordings that may not be wanted, asked about one at a time. Those not answered are offered again next time. */
+const unsure = [];
+async function askUnsure() {
+  if (unsure.length > 1) return;
+  while (unsure.length) {
+    while (answer) await new Promise(r => setTimeout(r, 300));
+    const use = await confirm('There’s a recording that wasn’t confirmed. Make a take from it?', 'Delete it', 'Use it');
+    if (use !== null) App.recording(unsure[0], use);
+    unsure.shift();
+  }
+}
+window.goBack = () => { for (const d of [$('ask'), $('opts')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = window.goBack);
 
 // ---------- Home ----------
@@ -116,7 +130,7 @@ async function work(front) {
   if (left.length) App.removeFiles(id, left.flatMap(i => [i.name, i.thumb]).join(','));
   job = { ...t, title: '', done: false, why: '', items: [original] };
   let n = 0, src = null;
-  App.working(id); $('arrivals').replaceChildren(); $('stop').disabled = false; progress(0.01, 'Opening your video'); showNow();
+  App.working(id); $('arrivals').replaceChildren(); $('stop').disabled = false; stop(false); progress(0.01, 'Opening your video'); showNow();
   if (front) show('work');
   try {
     writeMeta(job);
@@ -261,7 +275,8 @@ const unsaved = t => t.items.filter(i => !i.saved && (i.kind !== 'original' || t
 $('save').onclick = () => { const all = (picked || [open.t.items[open.i]]).filter(i => !i.saved); all.length ? save(all) : toast('Already in your gallery'); };
 $('saveAll').onclick = () => { if (picked) return removeItems(picked); const all = unsaved(open.t); all.length ? save(all) : toast('Everything is already in your gallery'); };
 $('bin').onclick = async () => { const { t } = open; if (await confirm('Delete this take? Anything you saved to your gallery stays there.', 'Keep', 'Delete')) { App.remove(t.id); show('home'); } };
-$('ask').querySelectorAll('button').forEach(b => b.onclick = () => $('ask').close(b.value));
+$('ask').querySelectorAll('button').forEach(b => b.onclick = () => answer?.(b.value === 'yes'));
+$('ask').onclose = () => { if (!$('ask').open) answer?.(null); };
 
 show('home');
 if (!window.VideoEncoder || !window.VideoDecoder) toast('Update "Android System WebView" in the Play Store, then reopen this app.');

@@ -11,8 +11,8 @@ const toBlob = (c, q = 0.94) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) 
 /** Errors that end the whole take. Anything else only loses the item it happened in. */
 const ENDS = new Set(['storage', 'stopped']);
 let stopping = false;
-/** Ends the take being made as soon as it can. makeTake then fails with 'stopped'. */
-export const stop = () => { stopping = true; };
+/** Ends the take being made as soon as it can: makeTake then fails with 'stopped'. Call stop(false) before each take. */
+export const stop = (on = true) => { stopping = on; };
 const check = () => { if (stopping) throw new Error('stopped'); };
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.height)), c = canvas(img.width * k, img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return toBlob(c, 0.82); };
@@ -409,28 +409,41 @@ async function fastForward(src, longest) {
 }
 
 /**
- * Normal speed, slowing down for the peak. It only ever steps through real frames, a whole number at a time, so nothing is
- * doubled up. Under 50 fps there aren't enough frames for that: the slow part shows each for twice as long, with a blend
- * in between only when little has moved, since blending fast movement shows it twice.
+ * Works out slow motion from when the frames near the action were really taken, since phones change frame rate with the
+ * light. Each output frame is a real one, `i`. `mix` marks the halfway points of a slow part that has too few frames.
  */
+export function slowPlan(times, a, b) {
+  const T = [...times].sort((x, y) => x - y), gaps = T.slice(1).map((t, i) => t - T[i]).filter(g => g > 0), rate = 1 / (median(gaps) || 1 / 30);
+  const per = Math.max(1, Math.round(rate / 30)), fps = clamp(rate / per, 10, 60), slow = per === 1 ? 0.5 : Math.max(1, Math.floor(per / 4)) / per, plan = [];
+  for (let t = T[0], i = 0; t <= T[T.length - 1] + 1e-6;) {
+    while (i + 1 < T.length && T[i + 1] <= t + 1e-6) i++;
+    const gap = i + 1 < T.length ? T[i + 1] - T[i] : 0, part = gap ? (t - T[i]) / gap : 0;
+    // Close enough to a real frame counts as being on it, so uneven timing can't build up.
+    if (part > 0.75) t = T[++i]; else if (part < 0.25) t = T[i];
+    const isSlow = t >= a && t < b;
+    plan.push({ i, mix: isSlow && part >= 0.25 && part <= 0.75 && gap > 1 / 45 });
+    t += (isSlow ? slow : 1) / fps;
+  }
+  return { T, fps, plan };
+}
+/** Normal speed, slowing down for the peak. Blends only when little has moved, since blending fast movement shows it twice. */
 async function slowMotion(src, A, longest) {
-  const s = busiest(A.frames, Math.min(1.2, src.duration)), per = Math.max(1, Math.round(src.fps / 30)), fps = src.fps / per;
-  const from = Math.max(src.start, s.a - 0.9), to = Math.min(src.end, s.b + 0.9), half = per === 1, step = Math.max(1, Math.floor(per / 4));
-  const sink = sinkFor(src, longest, 3, true);
+  const s = busiest(A.frames, Math.min(1.2, src.duration)), from = Math.max(src.start, s.a - 0.9), to = Math.min(src.end, s.b + 0.9), times = [];
+  for await (const p of new MB.EncodedPacketSink(src.video).packets(undefined, undefined, { metadataOnly: true })) if (p.timestamp >= from && p.timestamp < to) times.push(p.timestamp);
+  if (times.length < 2) throw new Error('No frames');
+  const { T, fps, plan } = slowPlan(times, s.a, s.b), sink = sinkFor(src, longest, 3, true);
   return encode(sink.w, sink.h, fps, async function* (ctx) {
-    let last = null, i = 0, due = 0;
-    for await (const g of sink.canvases(from, to)) {
-      const slow = g.timestamp >= s.a && g.timestamp < s.b;
-      if (half) {
-        const m = slow ? measure(g.canvas) : null;
-        if (last && m) {
-          // The frame before is still on the canvas: hold it, or blend towards this one.
-          if (compare(last, m).area < 0.004) { ctx.globalAlpha = 0.5; ctx.drawImage(g.canvas, 0, 0); ctx.globalAlpha = 1; }
-          yield;
-        }
-        ctx.drawImage(g.canvas, 0, 0); yield; last = m;
-      } else if (i++ >= due) { ctx.drawImage(g.canvas, 0, 0); yield; due = i - 1 + (slow ? step : per); }
-    }
+    const frames = sink.canvases(T[0], to), pull = async () => (await frames.next()).value;
+    let now = null, next = await pull();
+    try {
+      for (const { i, mix } of plan) {
+        while (next && (!now || next.timestamp <= T[i] + 1e-4)) { now = next; next = await pull(); }
+        if (!now) return;
+        ctx.drawImage(now.canvas, 0, 0);
+        if (mix && next && compare(measure(now.canvas), measure(next.canvas)).area < 0.004) { ctx.globalAlpha = 0.5; ctx.drawImage(next.canvas, 0, 0); ctx.globalAlpha = 1; }
+        yield;
+      }
+    } finally { await frames.return?.(); }
   });
 }
 
@@ -524,7 +537,7 @@ export function applyVerdict(shots, v) {
  * too much for the phone the first time. `skip` lists kinds not to make.
  */
 export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, taken = null, progress = () => {} }) {
-  stopping = false; filmed = taken ? new Date(taken) : null;
+  check(); filmed = taken ? new Date(taken) : null;
   const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
   progress(0.02, src.duration > 120 ? 'Watching your video. It’s a long one, so this takes a while' : 'Watching your video');

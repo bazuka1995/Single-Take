@@ -13,15 +13,18 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 - **Smart crops** around faces, people, animals or things.
 - **Looks**: black and white, film and vivid.
 - **Collage** of the best shots.
-- **Highlights**: the busiest moments cut together, with their sound (videos of 5 seconds or more).
-- **Boomerang**, **slow motion** around the peak of the action, and **fast forward** (5 seconds or more).
+- **Highlights**: the busiest moments and best shots cut together on the beat, with their sound and music (videos of 5 seconds or more). The app makes the music itself, so it's free to share.
+- **Boomerang**, **slow motion** around the peak of the action, and **fast forward** (5 seconds or more). Slow motion is smoothest from 60 fps video.
+- **Your picks**: open the original video, stop where you like and tap *Keep this frame*.
+
+The button at the top of the home screen chooses what to make, and turns the music off. In a take, *Select* or a long press picks several items to share, save or delete.
 
 Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
 
 Keep the app open while it works. If it gets closed, the take is marked *Not finished*: open it and tap *Try again*.
 
 ## Gemini Nano
-On phones where AICore offers the ML Kit Prompt API (such as Pixel 9 and newer), Gemini Nano looks at the finalists, chooses the top pick, drops weak ones and names the take. Without it the app's own scoring decides.
+On phones where AICore offers the ML Kit Prompt API (such as Pixel 9 and newer), Gemini Nano looks at the finalists, chooses the top pick, drops weak ones and names the take. Without it the app's own scoring decides. The top pick says when Nano chose it, or why it couldn't.
 
 ## How it's built
 - `app/src/main/java`: the Android side. Bringing videos in, saving, sharing, Gemini Nano.

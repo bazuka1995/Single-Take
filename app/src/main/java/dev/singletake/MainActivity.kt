@@ -48,6 +48,9 @@ import java.io.InputStream
 private const val HOST = "singletake.local"
 private const val MAX_BYTES = 1_500_000_000L
 
+/** Recordings being brought in now. Outlives the screen, which Android may recreate meanwhile. */
+private val copying: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
 class MainActivity : ComponentActivity() {
     private val scope: CoroutineScope = MainScope()
     private val takes by lazy { Takes(applicationContext) }
@@ -80,14 +83,13 @@ class MainActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(debug)
         capture = savedInstanceState?.getString("capture")?.let { File(recordings, it) }
         startPage()
+        offerRecordings()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 web.evaluateJavascript("window.goBack ? window.goBack() : false") { if (it != "true") moveTaskToBack(true) }
             }
         })
         if (savedInstanceState == null) {
-            // Anything still here was recorded, but the app closed before it was brought in.
-            recordings.listFiles().orEmpty().forEach { if (it.length() > 0) send("unsure", JSONObject().put("file", it.name)) else it.delete() }
             take(intent)
         }
     }
@@ -119,6 +121,10 @@ class MainActivity : ComponentActivity() {
         }
         web.loadUrl("https://$HOST/index.html")
     }
+
+    /** Anything still in the folder was recorded, but never brought in or turned down. */
+    private fun offerRecordings() = recordings.listFiles().orEmpty().filter { it.name != capture?.name && it.name !in copying }
+        .forEach { if (it.length() > 0) send("unsure", JSONObject().put("file", it.name)) else it.delete() }
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) } }
 
@@ -165,6 +171,7 @@ class MainActivity : ComponentActivity() {
     /** Copies a video into a new take. A [recording] exists nowhere else, so it also goes to the gallery straight away. */
     private fun bringIn(ext: String, recording: File? = null, open: () -> InputStream) {
         send("opening", JSONObject())
+        recording?.let { copying.add(it.name) }
         scope.launch {
             try {
                 val take = withContext(Dispatchers.IO) {
@@ -184,7 +191,7 @@ class MainActivity : ComponentActivity() {
                 Log.w("SingleTake", "import", e)
                 val full = generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
                 problem(if (e.message == "too long") "That video is too big. Trim it first." else if (full) "Your phone is out of space." else "That video couldn't be opened.")
-            }
+            } finally { recording?.let { copying.remove(it.name) } }
         }
     }
 
@@ -284,6 +291,7 @@ class MainActivity : ComponentActivity() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 startPage()
                 send("crashed", JSONObject().put("id", id))
+                offerRecordings()
             }
             return true
         }
