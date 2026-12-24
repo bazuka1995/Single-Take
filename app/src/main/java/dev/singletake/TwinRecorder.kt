@@ -44,7 +44,7 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
     private var over = false
     /** What came out of the encoders before every track was known. */
     private val early = ArrayList<Sample>()
-    /** Streams that failed before the files were opened. The other one goes on alone. */
+    /** Streams or files that failed. The other one goes on alone. */
     private val dead = BooleanArray(2)
     /** The earliest time in each file, which players count as zero. */
     private val starts = LongArray(2) { Long.MAX_VALUE }
@@ -90,8 +90,8 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
 
     private inner class Video(private val i: Int) : MediaCodec.Callback() {
         override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {}
-        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = synchronized(lock) { videoFormats[i] = format; tryBegin() }
-        override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { 
+        override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) = synchronized(lock) { videoFormats[i] = format; begin() }
+        override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
             Log.w("SingleTake", "lens encoder $i", e)
             synchronized(lock) { failed = e; if (!muxing) kill(i) }
             ended[i].countDown(); onFailure()
@@ -124,20 +124,25 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
     }
 
     /** Gives up on a stream so the other can be saved. Call with the lock, before the files are open. */
-    private fun kill(i: Int) { dead[i] = true; early.removeAll { !it.sound && it.file == i }; tryBegin() }
+    private fun kill(i: Int) { dead[i] = true; early.removeAll { !it.sound && it.file == i }; begin() }
 
-    private fun tryBegin() { runCatching { begin() }.onFailure { Log.w("SingleTake", "lens files", it); if (failed == null) failed = it } }
+    /** Call with the lock. */
+    private fun broken(i: Int, e: Throwable) { Log.w("SingleTake", "lens file $i", e); failed = e; dead[i] = true; onFailure() }
 
     /** Opens the files once every track is known. Call with the lock. */
     private fun begin() {
         val alive = files.indices.filter { !dead[it] }
         if (muxing || over || alive.isEmpty() || alive.any { videoFormats[it] == null || first[it] < 0 } || sound && soundFormat == null) return
         base = alive.minOf { first[it] }
-        for (i in alive) muxers[i] = MediaMuxer(files[i].path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply {
-            setOrientationHint(turn)
-            videoTracks[i] = addTrack(videoFormats[i]!!)
-            if (sound) soundTracks[i] = addTrack(soundFormat!!)
-            start()
+        for (i in alive) {
+            var m: MediaMuxer? = null
+            try {
+                m = MediaMuxer(files[i].path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                m.setOrientationHint(turn)
+                videoTracks[i] = m.addTrack(videoFormats[i]!!)
+                if (sound) soundTracks[i] = m.addTrack(soundFormat!!)
+                m.start(); muxers[i] = m
+            } catch (e: Exception) { runCatching { m?.release() }; broken(i, e) }
         }
         muxing = true
         early.forEach(::write); early.clear()
@@ -155,9 +160,10 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
         val time = s.info.presentationTimeUs + (if (s.sound) toCamera ?: 0 else 0) - base
         if (time < 0) return // Sound from before the first picture.
         val info = MediaCodec.BufferInfo().apply { set(s.info.offset, s.info.size, time, s.info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM.inv()) }
-        for (i in if (s.sound) files.indices else s.file..s.file) muxers[i]?.let {
-            it.writeSampleData(if (s.sound) soundTracks[i] else videoTracks[i], s.data, info)
-            starts[i] = minOf(starts[i], time)
+        for (i in if (s.sound) files.indices else s.file..s.file) muxers[i]?.takeIf { !dead[i] }?.let {
+            // One file going wrong mustn't cost the other one anything.
+            try { it.writeSampleData(if (s.sound) soundTracks[i] else videoTracks[i], s.data, info); starts[i] = minOf(starts[i], time) }
+            catch (e: Exception) { broken(i, e) }
         }
     }
 
@@ -209,7 +215,7 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
         } catch (e: Exception) {
             Log.w("SingleTake", "lens sound", e)
             // Too late to take the track out once the files are open, but an empty or short one plays fine.
-            synchronized(lock) { if (!muxing) { sound = false; early.removeAll { it.sound }; tryBegin() } }
+            synchronized(lock) { if (!muxing) { sound = false; early.removeAll { it.sound }; begin() } }
         } finally {
             runCatching { mic?.stop() }; mic?.release()
             runCatching { codec?.stop() }; codec?.release()
@@ -224,11 +230,11 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
         listener?.join(2_000)
         val saved = synchronized(lock) {
             // Still waiting for something that never came: save what there is.
-            if (!muxing) runCatching {
+            if (!muxing) {
                 if (soundFormat == null) { sound = false; early.removeAll { it.sound } }
                 files.indices.filter { !dead[it] && (videoFormats[it] == null || first[it] < 0) }.forEach { dead[it] = true }
                 begin()
-            }.onFailure { failed = it }
+            }
             over = true
             // Every file is closed even if one can't be.
             muxers.mapIndexed { i, m -> m != null && runCatching { m.stop() }.onFailure { Log.w("SingleTake", "lens file $i", it) }.also { runCatching { m.release() } }.isSuccess && frames[i] > 0 }

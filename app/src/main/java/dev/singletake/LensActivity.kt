@@ -407,9 +407,9 @@ class LensActivity : ComponentActivity() {
                 work.post { round++; recording = false; shut(); encoderThread.quitSafely(); if (isDestroyed) cameraThread.quitSafely() }
                 runOnUiThread {
                     when {
-                        !kept -> problem()
                         // Closed from outside, by a tap on a notification or the app's icon. Too late for a result.
-                        isFinishing || isDestroyed -> missed?.invoke(name, result!!.shiftUs)
+                        isFinishing || isDestroyed -> missed?.invoke(name.takeIf { kept }, result?.shiftUs)
+                        !kept -> problem()
                         else -> { setResult(Activity.RESULT_OK, Intent().putExtra("file", name).putExtra("shift", result!!.shiftUs)); finish() }
                     }
                 }
@@ -417,14 +417,15 @@ class LensActivity : ComponentActivity() {
         }
     }
 
-    private fun problem() = runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("problem", "That recording didn't work. Try again, or use Record.")); finish() }
+    private fun problem() = runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("problem", FAILED)); finish() }
 
     companion object {
+        const val FAILED = "That recording didn't work. Try again, or use Record."
         private const val LONGEST = 15_000L
         private const val OFF = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
 
-        /** Where a finished recording goes when the camera screen was closed before it could answer. Main thread only. */
-        var missed: ((name: String, shiftUs: Long) -> Unit)? = null
+        /** Where a finished recording goes when the camera screen was closed before it could answer. No name means it failed. Main thread only. */
+        var missed: ((name: String?, shiftUs: Long?) -> Unit)? = null
 
         private var tidied = false
 

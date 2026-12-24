@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
         filming = false
         val name = result.data?.getStringExtra("file")
         if (name != null) useRecording(File(recordings, File(name).name), result.data!!.getLongExtra("shift", 0))
-        else if (skipped) offerRecordings()
+        if (skipped) offerRecordings()
         skipped = false
         result.data?.getStringExtra("problem")?.let(::problem)
     }
@@ -228,13 +228,13 @@ class MainActivity : ComponentActivity() {
 
     private fun problem(text: String) = send("problem", JSONObject().put("text", text))
 
-    /** [shiftUs] is how much later the wide video starts, for one made with two lenses. */
-    private fun useRecording(file: File, shiftUs: Long = 0) = bringIn("mp4", file, shiftUs) { file.inputStream() }
+    /** [shiftUs] is how much later the wide video starts, for one made with two lenses. Null if that's not known. */
+    private fun useRecording(file: File, shiftUs: Long? = null) = bringIn("mp4", file, shiftUs) { file.inputStream() }
 
-    private val missed = { name: String, shiftUs: Long -> useRecording(File(recordings, name), shiftUs) }
+    private val missed = { name: String?, shiftUs: Long? -> if (name == null) problem(LensActivity.FAILED) else useRecording(File(recordings, name), shiftUs) }
 
     /** Copies a video into a new take. A [recording] exists nowhere else, so it also goes to the gallery straight away. */
-    private fun bringIn(ext: String, recording: File? = null, shiftUs: Long = 0, open: () -> InputStream) {
+    private fun bringIn(ext: String, recording: File? = null, shiftUs: Long? = null, open: () -> InputStream) {
         send("opening", JSONObject())
         recording?.let { copying.add(it.name) }
         copies++; keepGoing()
@@ -268,10 +268,10 @@ class MainActivity : ComponentActivity() {
     private fun pair(recording: File) = File(File(filesDir, "lenses"), recording.name)
 
     /** Keeps the wide-angle recording with its take. Noted before anything slow, so it's never there without the take knowing. */
-    private fun addWide(take: JSONObject, wide: File, shiftUs: Long): Boolean {
+    private fun addWide(take: JSONObject, wide: File, shiftUs: Long?): Boolean {
         val id = take.getString("id")
         if (!wide.renameTo(takes.file(id, WIDE))) { Log.w("SingleTake", "the wide video couldn't be moved"); return false }
-        take.put("wide", JSONObject().put("name", WIDE).put("saved", false).put("shift", shiftUs / 1e6)); takes.writeMeta(id, take.toString())
+        take.put("wide", JSONObject().put("name", WIDE).put("saved", false).putOpt("shift", shiftUs?.let { it / 1e6 })); takes.writeMeta(id, take.toString())
         return true
     }
 
@@ -300,7 +300,7 @@ class MainActivity : ComponentActivity() {
         twoLenses.launch(Intent(this, LensActivity::class.java).putExtra("pretend", pretend))
     }
 
-    private fun record() { if (allowed("record", Manifest.permission.CAMERA)) openCamera() }
+    private fun record() { if (capture == null && !filming && allowed("record", Manifest.permission.CAMERA)) openCamera() }
 
     private fun openCamera() {
         val file = File(recordings, "recording-${System.currentTimeMillis()}.mp4").apply { createNewFile() }
@@ -407,7 +407,7 @@ class MainActivity : ComponentActivity() {
                 keepGoing()
                 if (id != "" && !shown) Work.ended(this@MainActivity, id, "That take was too much for your phone")
                 send("crashed", JSONObject().put("id", id))
-                if (!filming) offerRecordings()
+                if (filming) skipped = true else offerRecordings()
             }
             return true
         }

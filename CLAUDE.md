@@ -48,6 +48,7 @@ Not tested anywhere, so suspect these first:
 - **The normal video is what matters**: if the wide lens, its file or the sound fails, the normal one is still saved. The
   camera screen can also be closed from outside (a notification, the app's icon); then `LensActivity.missed` hands it over.
 - **`wide.shift` in `take.json`** (seconds) plus a time in `wide.mp4` is the same moment in the original.
+  It's missing when the recording was picked up again after the app closed, as only the camera screen knew it.
 - **Both files stay `.part` in `files/lenses` until whole.** Then the wide one is renamed first, as a file in `files/camera`
   counts as a finished recording and is offered again if the app closes.
 - **Clip sizes are rounded to multiples of 16** (1080 → 1088) because some phone encoders refuse other sizes.
