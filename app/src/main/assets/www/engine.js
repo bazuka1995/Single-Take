@@ -671,15 +671,21 @@ const TRANSITIONS = [
   (x, old, w, h, k) => { const z = 1 + 0.35 * k; x.globalAlpha = 1 - k; x.drawImage(old, (w - w * z) / 2, (h - h * z) / 2, w * z, h * z); x.globalAlpha = 1; },
 ];
 
-/** The best few moments with the best photos between them, cut on the beat, with a slow push in on each and a film look. */
-async function highlights(src, A, longest, shots, wantMusic) {
+/**
+ * The best few moments with the best photos between them, cut on the beat, with a slow push in on each and a film look. With a wide
+ * video too, it opens on that, and a later moment starts wide and then cuts in close without a break.
+ */
+async function highlights(src, A, longest, shots, wantMusic, W) {
   const amount = A.frames.reduce((n, f) => n + f.move.amount, 0) / A.frames.length, style = styleFor(amount), beat = beatOf(style), fps = 30;
   const len = Math.max(2, Math.round(clamp(src.duration / 6, 1, 1.8) / beat)) * beat, clips = [], parts = [];
   while (clips.length < 4) { const s = busiest(A.frames, len, clips); if (!s) break; clips.push({ a: s.a, b: Math.min(s.b, src.end) }); }
-  const photos = shots.slice(0, 3);
-  for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
+  const photos = shots.slice(0, 3); let nth = 0;
+  for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { c.nth = nth++; parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
   // Times are rounded to whole frames so the sound stays with the picture.
   let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
+  // How many frames of each moment come from the wide video. The cut comes on a beat.
+  for (const p of parts) p.wide = !W || p.shot || !W.has(p.a, p.b) ? 0 : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
+  const share = W && wideShare([], W.width, W.height), wideSink = W && sinkFor(W, longest / share, 3);
   const sink = sinkFor(src, longest, 3, true), sound = await soundOf(src, parts, total, wantMusic ? style : null).catch(e => { console.warn('sound', e); return null; });
   const old = canvas(sink.w, sink.h), oldCtx = old.getContext('2d');
   return encode(sink.w, sink.h, fps, async function* (ctx, w, h) {
@@ -688,16 +694,57 @@ async function highlights(src, A, longest, shots, wantMusic) {
       const s = subjectOf(f) || { x: 0.4, y: 0.4, w: 0.2, h: 0.2 }, cx = clamp(s.x + s.w / 2), cy = clamp(s.y + s.h / 2);
       if (pi) oldCtx.drawImage(ctx.canvas, 0, 0);
       const still = p.shot && await createImageBitmap(p.shot.blob, { resizeWidth: Math.round(w * 1.1), resizeQuality: 'high' });
-      const show = (img, i) => {
-        const k = i / p.n, z = pi % 2 ? 1.1 - 0.1 * k : 1 + 0.1 * k, W = img.width, H = img.height, bw = W / z, bh = H / z;
-        paint(ctx, img, w, h, 'film', { x: (W - bw) * cx, y: (H - bh) * cy, w: bw, h: bh });
+      const show = (img, i, wide) => {
+        // The wide picture is cut like the photos, and moves towards what the normal lens sees: the middle half of it.
+        const k = i / p.n, z = pi % 2 ? 1.1 - 0.1 * k : 1 + 0.1 * k, s = wide ? share : 1, iw = img.width, ih = img.height * s, bw = img.width * s / z, bh = ih / z;
+        const mid = (c, whole) => wide ? clamp((0.25 + c / 2) / whole) : c;
+        paint(ctx, img, w, h, 'film', { x: (iw - bw) * mid(cx, 1), y: (ih - bh) * mid(cy, s), w: bw, h: bh });
         if (pi && i < 8) TRANSITIONS[pi % 3](ctx, old, w, h, (i + 1) / 9);
       };
       if (still) { for (let i = 0; i < p.n; i++) { show(still, i); yield; } still.close(); continue; }
       let i = 0;
-      for await (const g of sink.canvasesAtTimestamps(Array.from({ length: p.n }, (_, k) => Math.min(p.a + k / fps, src.end - 0.001)))) { if (g) show(g.canvas, i); i++; yield; }
+      const times = (to, end, at) => Array.from({ length: to - i }, (_, k) => Math.min(at(p.a + (i + k) / fps), end - 0.001));
+      // If the wide video stops working, the normal one takes over.
+      if (p.wide) try { for await (const g of wideSink.canvasesAtTimestamps(times(p.wide, W.end, W.at))) { if (!g) break; show(g.canvas, i, true); i++; yield; } } catch (e) { console.warn('wide', e); }
+      for await (const g of sink.canvasesAtTimestamps(times(p.n, src.end, t => t))) { if (g) show(g.canvas, i); i++; yield; }
     }
   }, sound);
+}
+
+// ---------- The wide-angle video filmed beside it ----------
+
+/**
+ * How much of a wide picture to show, as a share of its height from the top. Held upright, the bottom quarter is mostly ground and the
+ * legs of whoever is filming, and everything the normal lens sees is above it. It stays if someone is standing in it. Gives 0 if whoever
+ * is filming takes up too much. `seen` is what the finder saw in it; it often takes such legs for a sofa, so a doubtful person counts.
+ */
+export function wideShare(seen, W, H, faces = 0) {
+  const usual = Math.min(1, W * 4 / 3 / H), people = seen.filter(o => o.label === 'person'), low = o => o.y + o.h;
+  if (people.some(o => o.score > 0.45 && o.y < 0.6 && o.h > 0.25 && low(o) > usual)) return 1;
+  const legs = faces ? [] : people.filter(o => o.y > 0.5 && low(o) > 0.95 && o.w > 0.05), share = Math.min(usual, ...legs.map(o => o.y - 0.01));
+  return share < 0.65 ? 0 : share;
+}
+/** Opens it. `shift` plus a time in it is the same moment in the main video. Gives null if it can't be used: the take does without. */
+async function openWide(wide) {
+  try { const w = await open(await wide.get()), shift = wide.shift || 0; return { ...w, at: t => t - shift, has: (a, b) => a - shift >= w.start && b - shift < w.end }; }
+  catch (e) { console.warn('No wide video', e); return null; }
+}
+/** The same moments as the best shots, seen wide. The first `most` that are any good and don't look alike. */
+async function wideViews(W, shots, step, most, use) {
+  const full = new MB.VideoSampleSink(W.video), little = sinkFor(W, 640), had = [];
+  for (const { f } of shots) {
+    if (had.length >= most) break;
+    if (!W.has(f.t, f.t)) continue;
+    // With faces it stays at the very moment that was picked, or someone may blink. Otherwise the sharpest one nearby.
+    const t = f.faces.length ? W.at(f.t) : (await refine(W, { ...f, t: W.at(f.t), faces: [], objects: [] }, step)).t, got = await little.getCanvas(t);
+    if (!got) continue;
+    const look = { m: measure(got.canvas), faces: [], objects: [] }, share = wideShare(finder.ready() ? await finder.find(got.canvas).catch(() => []) : [], W.width, W.height, f.faces.length);
+    if (!share || had.some(h => alike(h, look))) continue;
+    const sample = await full.getSample(t); if (!sample) continue;
+    const img = canvas(W.width, W.height * share);
+    try { sample.draw(img.getContext('2d'), 0, 0, W.width, W.height); } finally { sample.close(); }
+    had.push(look); await use(img); img.width = img.height = 0; await breathe(); await rest();
+  }
 }
 
 // ---------- A second opinion from Gemini Nano ----------
@@ -728,9 +775,10 @@ export function applyVerdict(shots, v) {
 /**
  * Makes everything. `emit` gets each finished item: {kind, title, type, blob, best?}. One that fails is skipped, so a
  * phone that can't make one sort of clip still gives the rest. `light` makes smaller photos and clips, for a video that was
- * too much for the phone the first time. `skip` lists kinds not to make.
+ * too much for the phone the first time. `skip` lists kinds not to make. `wide` is the wide-angle video filmed at the same time, if
+ * there is one: { get, shift }, where `get` gives its blob.
  */
-export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, taken = null, progress = () => {} }) {
+export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, wide = null, taken = null, progress = () => {} }) {
   await rest(); filmed = taken ? new Date(taken) : null; spent = {}; let at = performance.now();
   const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
   const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
@@ -746,6 +794,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   const photo = async (kind, title, c, extra) => emit({ kind, title, type: 'photo', width: c.width, height: c.height, blob: await toBlob(c), thumb: await thumb(c), ...extra });
   const clip = (kind, title, r) => emit({ kind, title, type: 'video', blob: r.blob, thumb: r.poster });
 
+  const W = wide && !light && !skip.includes('wide') ? await openWide(wide) : null;
   // A full-size 4K picture is 33 MB, so each is kept as a JPEG and only one is opened at a time.
   let shots = [], title = '', judged = false; const full = new MB.VideoSampleSink(src.video), size = light ? fitSize(src, 1920) : { w: src.width, h: src.height };
   const opened = async (s, use) => { const img = await createImageBitmap(s.blob); try { return await use(img); } finally { img.close(); } };
@@ -768,6 +817,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
     }
     for (const [i, s] of shots.entries()) await emit({ kind: 'best', title: i ? 'Best shot' : 'Top pick', type: 'photo', width: s.w, height: s.h, blob: s.blob, thumb: s.thumb, ...(i ? {} : { best: true }) });
   });
+  if (W) job('Looking at the wide view', () => wideViews(W, shots, A.step, calm ? 1 : 2, img => photo('wide', 'Wide view', img)));
   if (around) {
     job('Trying some looks', async () => opened(shots[0], img => photo('filter', 'Black and white', styled(img, 'mono'))), 'filter');
     job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest)), 'reverse');
@@ -788,7 +838,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
       for (let i = 0; i < looks.length && i < shots.length; i++) await opened(shots[i], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
     }, 'filter');
     job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
-    if (src.duration >= 5) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music)), 'highlight');
+    if (src.duration >= 5) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music, W)), 'highlight');
     job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
     job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest)), 'reverse');
     if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
@@ -796,7 +846,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, A, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r); }, 'fast');
 
   const clips = 4; let done = 0;
-  const weight = j => /shots|Crop|looks|collage/i.test(j[0]) ? 1 : clips, total = jobs.reduce((n, j) => n + weight(j), 0);
+  const weight = j => /shots|Crop|looks|collage|wide/i.test(j[0]) ? 1 : clips, total = jobs.reduce((n, j) => n + weight(j), 0);
   for (const j of jobs) {
     progress(0.5 + 0.5 * done / total, j[0]); at = performance.now();
     try { await j[1](); } catch (e) { if (ENDS.has(e?.message)) throw e; console.warn(j[0], e); failed.push(j[0] + ': ' + (e?.message || e)); } finally { spend(j[0], at); }

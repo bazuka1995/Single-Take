@@ -114,7 +114,7 @@ $('record').oncontextmenu = e => e.preventDefault();
 $('phone').onclick = openPhone; $('phone').ontouchend = e => { e.preventDefault(); openPhone(); };
 addEventListener('resize', () => bubble(false)); // Folded or turned, the button is elsewhere.
 addEventListener('pointerdown', e => { if (!$('phone').hidden && !e.target.closest('#phone')) bubble(false); }, true);
-const KINDS = [['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang'], ['reverse', 'Reverse'], ['slow', 'Slow motion'], ['fast', 'Fast forward'], ['calm', 'Make less if little happens']];
+const KINDS = [['wide', 'Wide-angle views'], ['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang'], ['reverse', 'Reverse'], ['slow', 'Slow motion'], ['fast', 'Fast forward'], ['calm', 'Make less if little happens']];
 /** The kinds that are switched off. */
 const off = new Set((() => { try { return JSON.parse(localStorage.off || '[]'); } catch { return []; } })());
 $('kinds').append(...KINDS.map(([k, name]) => {
@@ -273,6 +273,7 @@ async function work(front) {
     let nanoSays = '';
     const r = await makeTake(blob, {
       progress, light: !!t.light, skip: [...off], music: !off.has('music'), evenCalm: off.has('calm'), taken: t.taken,
+      wide: t.wide && { shift: t.wide.shift, get: async () => (await fetch(url(id, t.wide.name))).blob() },
       judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
         const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best };

@@ -42,4 +42,10 @@ const passing = o => film(72, i => ({ ...frame(0, 0), objects: i > 30 && i < 40 
 is('a cat close by for a moment', isCalm(passing({ label: 'cat', score: 0.7 }), step), false); is('a sofa taken for a person', isCalm(passing({ label: 'person', score: 0.55 }).map((f, i) => i > 36 ? { ...f, objects: [] } : f), step), true);
 const views = Array.from({ length: 30 }, (_, i) => ({ ...frame(i * 9, 0), t: i / 6, score: 0.9 }));
 is('never more photos than asked for', pickBest(views, 2).length, 2);
+const { wideShare } = new Function((part('/**\n * How much of a wide picture', '/** Opens it.')).replaceAll('export ', '') + 'return { wideShare };')();
+const someone = (y, h, score = 0.6) => ({ label: 'person', score, x: 0.4, w: 0.2, y, h }), share = (seen, W = 1080, H = 1920, faces = 0) => +wideShare(seen, W, H, faces).toFixed(2);
+is('a wide view loses its bottom quarter', share([]), 0.75); is('but not held sideways', share([], 1920, 1080), 1); is('nor in a 3:4 video', share([], 1080, 1440), 1);
+is('someone standing in it keeps their feet', share([someone(0.3, 0.6)]), 1); is('legs at the very bottom', share([someone(0.8, 0.2, 0.32)]), 0.75);
+is('legs a little higher', share([someone(0.7, 0.3, 0.32)]), 0.69); is('too much of the legs', share([someone(0.55, 0.45, 0.32)]), 0); is('unless there is a face', share([someone(0.55, 0.45, 0.32)], 1080, 1920, 1), 0.75);
+is('a sofa there', share([{ ...someone(0.55, 0.45), label: 'couch' }]), 0.75);
 process.exit(bad ? 1 : 0);
