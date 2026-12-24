@@ -81,6 +81,15 @@ with sync_playwright() as p:
         check(t+' an unfinished one says which part',[pg.locator('#change').inner_text(),'It uses' in pg.locator('#unfinished p').inner_text()],['Change the part',True])
         tap('#change'); ready(); check(t+' and opens on it',size(),'2.5 s'); pg.evaluate('goBack()'); wait(); tap('.take'); tap('#finish'); check(t+' trying again uses the same part',made(),[part])
 
+        # The take's own video must not stay loaded, or start playing, behind the trim screen.
+        behind=lambda: pg.locator('#pager video').count()
+        fresh(); video('a'); ready(); pg.evaluate('goBack()'); wait(); tap('.take'); pg.wait_for_selector('#pager video'); tap('#change'); ready(); seen=behind(); tap('#cutAll'); check(t+' choosing a part lets go of the take’s own video',[seen,screen(),behind()],[0,'work',0])
+        fresh(); video('a'); ready(); pg.evaluate('goBack()'); wait(); pg.evaluate("void(window.fetch=(f=>{let n=0;return async(...a)=>{const r=await f(...a);if(!n++)await new Promise(ok=>window._go=ok);return r}})(fetch))"); tap('.take'); tap('#change'); ready(); pg.evaluate('_go()'); wait(500); check(t+' also when it was still loading',[screen(),behind()],['trim',0])
+
+        # While it's made, the video on that screen stays inside the part too.
+        fresh(); video('a'); ready(); drag('#cutTo',0); tap('#cutUse'); to=made()[0]['to']; pg.wait_for_function("to=>(v=>v.paused&&v.currentTime>=to-.1)(document.querySelector('#source'))",arg=to,timeout=20000)
+        for again in ("goBack();document.querySelector('#now').click()","fromApp('hidden',{});fromApp('shown',{})"): pg.evaluate(again); wait(1500); check(t+' coming back to the making doesn’t play on past the part',[screen(),pg.evaluate("document.querySelector('#source').currentTime")<to+.9],['work',True])
+
         # Everything that isn't one video the person chose goes on as before.
         fresh(); video('a','{one:false}'); check(t+' a recording, or several at once, goes straight on',[screen(),made()],['work',[None]])
         fresh(); pg.evaluate("fromApp('hidden',{})"); video('a'); check(t+' so does one that arrives with nobody there',[screen(),made(),busy()],['work',[None],True]); pg.evaluate("fromApp('shown',{})"); wait(); check(t+' which is said later','all of your video is used' in toast(),True)
@@ -92,6 +101,12 @@ with sync_playwright() as p:
         fresh(); video('a'); ready(); video('b'); wait(300); check(t+' a second one waits for the first',[screen(),made(0),busy()],['trim',[],False]); pg.evaluate('goBack()'); wait(300); ready(); check(t+' then has its own turn',[screen(),pg.locator('#cutLength b').count()],['trim',1]); tap('#cutAll'); check(t+' ',[take('b')['why'],len(made())],['',1])
         fresh(); video('a'); ready(); video('b','{one:false}'); check(t+' a recording is made behind it',[screen(),len(made())],['trim',1]); drag('#cutTo',.5); tap('#cutUse'); check(t+' and it waits its turn',[screen(),len(made()),take('a')['part']['to']>1],['home',1,True]); pg.evaluate('_end=1'); check(t+' then only its part is made',near(made(2)[1]['to'],START+.5*D),True)
         fresh(); pg.evaluate("F.z=JSON.stringify({id:'z',created:1,done:true,title:'Z',items:[{name:'1.jpg',kind:'best',title:'x',type:'photo'}]})"); video('a'); ready(); pg.evaluate("fromApp('open',{id:'z'})"); wait(); check(t+' opening another take loses nothing',[screen(),take('a')['done'],'yet' in take('a')['why'],busy()],['take',False,True,False])
+
+        # Nobody is there to answer, so a video that arrives then can't wait for what's on the screen.
+        gone="fromApp('hidden',{})"
+        fresh(); video('a'); ready(); pg.evaluate(gone); video('b'); wait(400); check(t+' one that arrives with nobody there doesn’t wait for a trim screen',[screen(),made(),busy(),take('a')['done']],['trim',[None],True,False]); pg.evaluate("_end=1"); wait(400); check(t+' and leaves nothing running',busy(),False); pg.evaluate("fromApp('shown',{})"); wait(); check(t+' which is said',['all of your video is used' in toast(),screen()],[True,'trim']); tap('#cutAll'); check(t+' ',len(made(2)),2)
+        fresh(); pg.evaluate("fromApp('unsure',{file:'x'})"); wait(); pg.evaluate(gone); video('b'); wait(400); check(t+' nor for a question',[pg.locator('#ask').is_visible(),made()],[True,[None]])
+        fresh(); video('a','{one:false,seconds:400}'); pg.evaluate(gone); video('b','{one:false,seconds:400}'); wait(400); check(t+' nor does a long recording',[pg.locator('#ask').is_visible(),made()],[True,[None]])
 
         # Long ones. The question goes by the part.
         say=lambda: pg.locator('#ask p').inner_text() if pg.locator('#ask').is_visible() else ''

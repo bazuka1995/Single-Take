@@ -49,6 +49,7 @@ const play = v => { if (!away) v?.play().catch(() => {}); };
 const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
   if (s !== 'trim') leaveTrim?.(null);
+  if (s === 'trim' && open) { pick(null); open = null; clearPager(); } // Or its video stays in memory, and may start playing.
   screen = s; ticked = null; quiet(); bubble(false);
   for (const k of ['home', 'work', 'trim', 'take']) $(k).hidden = k !== s;
   if (s === 'home') { open = null; clearPager(); drawHome(); }
@@ -155,6 +156,8 @@ function drawLengths() {
 $('report').onclick = () => App.shareReport();
 $('gear').onclick = () => { drawLengths(); if (!freeing) $('freed').textContent = ''; $('opts').showModal(); }; $('optsDone').onclick = () => $('opts').close();
 $('now').onclick = () => show('work');
+// The browser only stops at the end of the part the first time.
+$('source').ontimeupdate = () => { if (job?.part && $('source').currentTime >= job.part.to) $('source').pause(); };
 
 let nano = 'none';
 const NANO_OFFER = $('nanoText').textContent;
@@ -248,8 +251,9 @@ let turns = Promise.resolve(), inTurn = 0;
  */
 async function add({ one, ...t }) {
   if (t.seconds && !canCut(t.seconds)) one = false;
-  if (one || tooMuch(t)) {
-    if (!away && (inTurn || answer)) letGo(t);
+  if (away) missed ||= !!one; // Nobody would answer, nor end what's on the screen, so it doesn't wait for a turn.
+  else if (one || tooMuch(t)) {
+    if (inTurn || answer) letGo(t);
     const last = turns; let done; turns = new Promise(ok => { done = ok; }); inTurn++;
     await last; while (answer) await new Promise(r => setTimeout(r, 300));
     const go = await mayMake(t, one).catch(e => { console.warn('ask', e); return true; }); inTurn--; done();

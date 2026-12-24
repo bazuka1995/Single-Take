@@ -112,7 +112,7 @@ Not tested anywhere, so suspect these first:
 - **Trimming cuts nothing**: `part: {from, to}` in `take.json` is in seconds on the video's own clock, which is also the page's `currentTime`, even if it
   doesn't start at 0. `open` narrows `start` and `end` to it, so everything must read those. The wide video gets the same part less `shift`. *Keep this frame* has the whole video.
 - **Only one video chosen or shared by itself is trimmed first** (`one`, from `importVideo`; it's never in `take.json`). With nobody there, or a take being
-  made (both need the video hardware), all of it is used and a message says so. Anything that shows another screen ends the trimming with `leaveTrim(null)`, and the take stays, not finished.
+  made (both need the video hardware), all of it is used and a message says so; one that arrives with nobody there mustn't wait its turn behind an open question, or the notification stays. Anything that shows another screen ends the trimming with `leaveTrim(null)`, and the take stays, not finished.
 - **`letGo` stops the notification while a question is open**, but not when it goes straight on: `Work.stop` followed at once by `Work.start` leaves no service.
 - **The trim handles are real sliders** for a keyboard and TalkBack, but `trim.js` moves them for a finger: the browser's own jump to where the finger lands.
 - **`WEBGL_USE_SHAPES_UNIFORMS` must stay off**: with it, Human's models shared shaders and `centernet` saw one "dining table" or "zebra"
