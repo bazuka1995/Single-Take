@@ -261,6 +261,8 @@ export async function analyse(src, tick = () => {}) {
   }
   if (!frames.length) throw new Error("Couldn't read any frames from that video.");
   if (frames[1]) frames[0].move = frames[1].move;
+  // How often something had moved by then, so two frames can tell whether anything did between them.
+  let moves = 0; for (const f of frames) f.moves = moves += isMoving(f) ? 1 : 0;
   score(frames);
   const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(isMoving)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)${ai && !finder.ready() ? ', older finder' : ''}`;
   console.log(quiet);
@@ -314,8 +316,9 @@ function score(frames) {
     // A person together with their pet beats either alone.
     const pet = Math.max(0, ...pets), subject = Math.max(people, pet) + 0.15 * Math.max(0, Math.min(people, pet)), thing = Math.max(0, ...f.objects.map(o => o.score));
     f.score = (0.36 + 0.41 * rest) * f.sharp + who * subject + (0.12 + 0.17 * rest) * exposure + 0.33 * rest * thing + (0.06 + 0.09 * rest) * f.m.colour;
-    // A swing of the camera changes the most but only shows a blur. With a face or pet in view that says little: the wall behind may just be plain.
-    const clear = f.faces.length || f.objects.some(isPet) ? 1 : clamp(f.m.sharp / usual / 0.8, 0.1);
+    // A swing of the camera changes the most but only shows a blur. With someone or a pet in view that says little: the wall behind may just be plain.
+    // Someone who starts below the middle is probably the owner's own feet.
+    const clear = f.faces.length || f.objects.some(o => isPet(o) || o.label === 'person' && o.score > 0.6 && o.y < 0.5) ? 1 : clamp(f.m.sharp / usual / 0.8, 0.1);
     f.action = clear * (0.7 * move[i] + 0.3 * f.sharp + 0.3 * subject);
   });
 }
@@ -359,8 +362,9 @@ export function alike(a, b, slack = 1) {
   }
   const k = Math.min(contrast(a.m), contrast(b.m)), far = Math.max(Math.abs(dx), Math.abs(dy));
   // Two photos of a place from nearly the same spot are the same, though the light and what's near have changed a little. If the camera
-  // didn't move at all, a change is something that did.
-  if (slack === 1 && far > 0 && far <= 3 && isPlace(a) && isPlace(b)) slack = 2.5;
+  // stood still, or something moved between the two, a change is something new.
+  const swung = far > 0 || a.move?.amount > 0.05 && b.move?.amount > 0.05;
+  if (slack === 1 && swung && far <= 3 && isPlace(a) && isPlace(b) && (a.moves || 0) === (b.moves || 0)) slack = 2.5;
   return sum / n < 0.02 * k * slack && most < 0.12 * k * slack;
 }
 

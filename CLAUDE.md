@@ -63,7 +63,7 @@ Not tested anywhere, so suspect these first:
 - **The camera screen asks for `LOCKED`, not portrait**: Android ignores portrait on the unfolded screen for apps like this one. `Turned`
   keeps the buttons in place even if the window turns anyway. `held` decides both the words and how the recording is turned.
 - **`action` goes down with blur** (under 80% of the video's usual sharpness), or Highlights opened on a swing of the camera or on feet. Not with a
-  face or pet in view: behind a sharp cat may be a plain wall. Counting `own` instead made it worse: it misreads fast swings.
+  face, person or pet in view: behind a sharp cat may be a plain wall. Someone who starts below the middle is probably the owner's feet. Counting `own` instead made it worse: it misreads fast swings.
 - **The camera's look** (Dec 2026): the shutter's ring has a piece per second of the chosen length. Unfolded, the buttons go beside the picture (`roomy`).
   Words only appear when something changed or isn't as asked (`trouble`). Labels like "Normal lens only" are also what `ci/try.sh` taps.
 - **An upright wide picture loses its bottom quarter** (`wideShare`): that's where the legs of whoever films are, and everything the normal lens
@@ -86,7 +86,8 @@ Not tested anywhere, so suspect these first:
 - **`alike` lines frames up before comparing**, as shake made every frame of a still room look different. A smile, a blink or a person who
   has walked on makes a different photo. A still scene can give just one. `tools/test_pick.mjs` covers this and `isCalm`.
 - **`alike` is looser for a place with nobody in it** (`isPlace`), 2.5 times, if the camera moved 1 to 3 cells: exposure and near things made
-  the same car or TV count twice. All 57 such pairs in four videos were near copies (two only just); from 4 or 5 cells some are new views. Not when it didn't move at all: then something did.
+  the same car or TV count twice. All 57 such pairs in four videos were near copies (two only just); from 4 or 5 cells some are new views. Not when the camera stood still or something moved between the two
+  (`moves`): then a change is something new. Back on the same spot after a swing isn't standing still.
 - **What counts as a change goes by the picture's `contrast`**, or a dim room looks as if nothing happens. The loosest pass of `pickBest`
   only runs when good frames are scarce, not when they're alike: it used to add blinks to a steady smile.
 - **Highlights are still skipped wrongly** for soft waves, swaying leaves, someone tiny whom the finder misses, something
