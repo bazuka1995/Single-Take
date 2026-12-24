@@ -69,6 +69,9 @@ for k in best filter collage highlight boomerang slow fast original; do grep -q 
 for f in tryout/items/*.mp4; do ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration -of csv=p=0 "$f" || exit 1; done
 [ "$SAVED" -ge 12 ] || { echo "Missing: only $SAVED saved to the gallery"; exit 1; }
 
+# Waits for both videos to be copied to the gallery, which is slow here while a take is being made too.
+both() { local n; for n in $(seq 1 12); do [ "$(gallery)" -eq $((BEFORE + 2)) ] && { echo "Both in the gallery, look $n"; return 0; }; sleep 5; done; return 1; }
+
 # The two-lens camera, with one pretend camera going into both files.
 adb shell pm grant $P android.permission.CAMERA; adb shell pm grant $P android.permission.RECORD_AUDIO
 adb logcat -c; BEFORE=$(gallery)
@@ -77,7 +80,7 @@ tap Record || { echo "Missing: the record button"; exit 1; }
 # Stop is the same button. The time ticking on the screen keeps uiautomator from looking again.
 sleep 5; shot 7-filming; adb shell input tap $at; sleep 6; shot 8-after
 adb logcat -d -s SingleTake AndroidRuntime:E | tail -40
-[ "$(gallery)" -eq $((BEFORE + 2)) ] || { echo "Missing: both recordings in the gallery ($BEFORE, then $(gallery))"; exit 1; }
+both || { echo "Missing: both recordings in the gallery ($BEFORE, then $(gallery))"; exit 1; }
 adb pull "/sdcard/DCIM/Single Take" tryout/dcim >/dev/null
 for f in $(cd tryout/dcim; ls -t SingleTake_*_wide.mp4 | head -1); do
   for g in "$f" "${f/_wide/_original}"; do
@@ -93,7 +96,7 @@ for how in back icon; do
   sleep 4
   if [ $how = back ]; then adb shell input keyevent BACK; else adb shell am start -n $P/.MainActivity >/dev/null; fi
   sleep 10; shot 8-$how
-  [ "$(gallery)" -eq $((BEFORE + 2)) ] || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
+  both || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
 done
 adb logcat -d -s SingleTake AndroidRuntime:E | tail -30
 # Making the first of these waited while the camera was open, and has to have gone on since.
