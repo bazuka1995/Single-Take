@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.42)
+## State (24 Dec 2026, release v0.1.43)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -16,6 +16,7 @@ Not tested anywhere, so suspect these first:
   tried with a pretend crash
 - how HDR video looks
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
+- trimming, extra clips and other Highlights versions on a phone, how the new Playful tune sounds, and the app icon's Record shortcut from a real launcher
 - the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
 - the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
 - H.264 encoding on a phone. The emulator only manages the Main profile (`clips use avc1.4d0028` in the log); a phone should

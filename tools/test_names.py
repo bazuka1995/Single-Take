@@ -13,7 +13,7 @@ writeMeta(id,j){if(window._full)return false;F[id+'/take.json']=j;return true},r
 window.take=(n,rest={})=>{const id='t'+n,shot=i=>({name:i+'.jpg',thumb:i+'-t.jpg',kind:'best',title:i?'Best shot':'Top pick',type:'photo',best:!i,saved:true}),t={id,created:n*864e5,taken:n*864e5,done:true,camera:true,title:'Auto '+n,items:[shot(0),shot(1),{name:'original.mp4',kind:'original',title:'Original video',type:'video',saved:true}],...rest};F[id+'/take.json']=JSON.stringify(t);return t};
 window.video=n=>fromApp('video',JSON.parse(F['t'+n+'/take.json']))"""
 # Makes two photos, asks for a verdict, and waits for _go(error).
-ENGINE="""export const stop=()=>{},pauseMaking=()=>{},rest=async()=>{},timings=()=>'',JUDGE_PROMPT=()=>'';
+ENGINE="""export * from './real.js';export const stop=()=>{},pauseMaking=()=>{},rest=async()=>{},timings=()=>'',JUDGE_PROMPT=()=>'';
 export const readVerdict=()=>({best:1,bad:[],title:'Nano says'});export const grab=()=>new Promise(ok=>{window._grabbed=()=>ok({blob:new Blob(['1']),thumb:new Blob(['1'])})});
 export async function makeTake(blob,o){window._made=(window._made||0)+1;const it=t=>({kind:'best',title:t,type:'photo',blob:new Blob(['1']),thumb:new Blob(['1'])});if(!window._none)for(const t of ['Top pick','Best shot'])await o.emit({...it(t),best:t==='Top pick'});
 const e=await new Promise(ok=>window._go=ok);if(e)throw new Error(e);const v=o.judge?await o.judge(['x,1','x,2']):null;return {title:v?.title||'Engine says',judged:!!v,failed:[],duration:5,width:1,height:1,fps:30,quiet:''}}"""
@@ -22,7 +22,7 @@ bad=0
 def check(name,got,want):
     global bad; ok=got==want; bad+=not ok; print('ok  ' if ok else 'FAIL',name,'' if ok else f'got {got}, wanted {want}')
 def serve(r):
-    u=r.request.url.split('app.local/')[1]; f=os.path.join(W,u)
+    u=r.request.url.split('app.local/')[1]; f=os.path.join(W,'engine.js' if u=='real.js' else u)
     if u=='engine.js': r.fulfill(body=ENGINE,content_type='text/javascript')
     elif u.startswith('takes/'): r.fulfill(body=PICTURE if u.endswith('jpg') else b'1',content_type='image/png' if u.endswith('jpg') else 'video/mp4')
     else: r.fulfill(path=f,content_type='text/javascript' if f.endswith('js') else mimetypes.guess_type(f)[0] or 'application/octet-stream') if os.path.exists(f) else r.fulfill(status=404)

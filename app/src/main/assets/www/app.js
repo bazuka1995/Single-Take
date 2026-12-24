@@ -62,7 +62,7 @@ const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
   if (s !== 'trim') leaveTrim?.(null);
   if (s === 'trim' && open) { pick(null); open = null; clearPager(); } // Or its video stays in memory, and may start playing.
-  screen = s; ticked = null; quiet(); bubble(false);
+  screen = s; ticked = null; quiet(); bubble(false); $('version').close();
   for (const k of ['home', 'work', 'trim', 'take']) $(k).hidden = k !== s;
   if (s === 'home') { open = null; clearPager(); drawHome(); }
   if (s === 'work') play($('source'));
