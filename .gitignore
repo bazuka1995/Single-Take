@@ -6,3 +6,4 @@ local.properties
 .idea/
 tryout/
 out/
+.kotlin/

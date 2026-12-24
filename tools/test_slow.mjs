@@ -1,4 +1,4 @@
-// Checks slow motion's timing on steady and uneven videos: node tools/test_slow.mjs [engine.js]
+// Checks the timing of slow motion, on steady and uneven videos, and of fast forward: node tools/test_slow.mjs [engine.js]
 import { readFileSync } from 'node:fs';
 const src = readFileSync(process.argv[2] || new URL('../app/src/main/assets/www/engine.js', import.meta.url), 'utf8');
 const code = src.match(/export function slowPlan[\s\S]*?\n}\n/)[0].replace('export ', '');
@@ -26,4 +26,11 @@ for (const [name, times] of cases) {
   } catch (e) { why = e.message; }
   if (why && ++bad <= 10) console.log('FAIL', name, why);
 }
-console.log(`${cases.length - bad} of ${cases.length} fine`); process.exit(bad ? 1 : 0);
+const fastPlan = new Function('clamp', src.match(/export function fastPlan[\s\S]*?\n}\n/)[0].replace('export ', '') + ';return fastPlan')(clamp);
+let fast = 0;
+for (const long of [5, 10, 20.2, 60, 600, 1800, 5400]) for (const at of [null, 0, 0.4, 0.411, 0.4237, 0.77, 0.93]) for (const slow of [0.5, 1]) {
+  const speed = clamp(long / 15, 3, 90), best = at === null ? null : { a: 2 + at * long, b: 2 + Math.min(long, at * long + 1) }, t = fastPlan(2, 2 + long, speed, 30, best, slow), clip = t.length / 30, plain = long / speed; fast++;
+  const why = t.some((x, i) => i && x <= t[i - 1]) ? 'goes backwards' : t[0] !== 2 || t.at(-1) >= 2 + long || t.at(-1) < 2 + long - speed / 30 - 0.002 ? 'misses an end' : clip < plain - 0.04 || clip > plain + (best ? 4.5 : 0.04) ? `takes ${clip.toFixed(1)} s` : best && t.filter(x => x >= best.a && x < best.b).length / 30 < 0.9 * (Math.min(best.b, 2 + long) - best.a) / slow ? 'misses the best moment' : '';
+  if (why && ++bad <= 10) console.log('FAIL fast forward', long, at, slow, why);
+}
+console.log(`${cases.length + fast - bad} of ${cases.length + fast} fine`); process.exit(bad ? 1 : 0);

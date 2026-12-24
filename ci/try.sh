@@ -66,9 +66,12 @@ ID=$(echo "$T" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'
 mkdir -p tryout/items; for f in $(adb shell run-as $P ls files/takes/$ID | tr -d '\r'); do adb exec-out run-as $P cat files/takes/$ID/$f > tryout/items/$f; done
 rm -f tryout/items/original*; ls -la tryout/items
 grep -vE 'chromium|AndroidRuntime: (>|Using|Leaving|Calling|Shutting)' tryout/log.txt | tail -60
-for k in best filter collage highlight boomerang slow fast original; do grep -q "\"kind\":\"$k\"" tryout/take.json || { echo "Missing: $k"; exit 1; }; done
+grep -E 'Finder (unavailable|stopped)' tryout/log.txt && { echo "Missing: the pet finder"; exit 1; }
+for k in best filter collage highlight boomerang reverse slow fast original; do grep -q "\"kind\":\"$k\"" tryout/take.json || { echo "Missing: $k"; exit 1; }; done
 for f in tryout/items/*.mp4; do ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration -of csv=p=0 "$f" || exit 1; done
-[ "$SAVED" -ge 12 ] || { echo "Missing: only $SAVED saved to the gallery"; exit 1; }
+MADE=$(python3 -c 'import json; print(len(json.load(open("tryout/take.json"))["items"]))')
+# The recording from the closed take is in the gallery too, hence more than were made.
+[ "$MADE" -ge 10 ] && [ "$SAVED" -gt "$MADE" ] || { echo "Missing: $MADE made, $SAVED saved to the gallery"; exit 1; }
 
 # Waits for both videos to be copied to the gallery, which is slow here while a take is being made too.
 both() { local n; for n in $(seq 1 12); do [ "$(gallery)" -eq $((BEFORE + 2)) ] && { echo "Both in the gallery, look $n"; return 0; }; sleep 5; done; return 1; }
@@ -103,5 +106,5 @@ adb logcat -d -s SingleTake AndroidRuntime:E | tail -30
 adb shell run-as $P cat files/report.txt | tail -20 | cut -c1-700
 for k in 'filming: [0-9]* frames at' 'before: [0-9]* frames at' 'files .* us apart'; do adb shell run-as $P cat files/report.txt | grep -q "$k" || { echo "Missing: '$k' in the test report"; exit 1; }; done
 # Making the first of these waited while the camera was open, and has to have gone on since.
-for i in $(seq 1 40); do N=$(adb shell run-as $P sh -c '"cat files/takes/*/take.json"' 2>/dev/null | grep -o '"done":true' | wc -l); [ "$N" -ge 2 ] && break; sleep 10; done
+for i in $(seq 1 60); do N=$(adb shell run-as $P sh -c '"cat files/takes/*/take.json"' 2>/dev/null | grep -o '"done":true' | wc -l); [ "$N" -ge 2 ] && break; sleep 10; done
 echo "Takes finished: $N"; adb shell run-as $P cat files/report.txt | grep 'take ' | cut -c1-500; [ "$N" -ge 2 ] || { echo "Missing: a take that goes on after filming"; exit 1; }

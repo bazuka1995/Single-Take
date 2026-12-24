@@ -120,7 +120,7 @@ private class Guide(c: Context) : View(c) {
  */
 class LensActivity : ComponentActivity() {
     private class Plan(val size: Size, val fps: Int, val steady: Int, val shared: Boolean) {
-        override fun toString() = "$size $fps fps, steady $steady, ${if (shared) "shared" else "own"} preview"
+        override fun toString() = "$size $fps fps, steady ${mapOf(OFF to "off", 1 to "by recording", 2 to "by preview")[steady] ?: steady}, ${if (shared) "shared" else "own"} preview"
     }
 
     private val manager by lazy { getSystemService(CameraManager::class.java) }
@@ -152,8 +152,7 @@ class LensActivity : ComponentActivity() {
     private var ending = false
     private var dropped = false
     private var fast = false
-    /** 0 is off, 1 is on, and 2 is the phone's other way of steadying, to find out if that one steadies the wide lens too. */
-    private var steady = 1
+    private var steady = true
     private var began = 0L
     private var longest = 15_000L
     private var tilt = OrientationEventListener.ORIENTATION_UNKNOWN
@@ -188,7 +187,7 @@ class LensActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Android ignores "portrait" on the unfolded screen, but not this one. If it turns anyway, the layout still holds still.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        fast = saved.getBoolean("fast", false); steady = saved.getInt("steady", 1)
+        fast = saved.getBoolean("fast", false); steady = saved.getInt("steady", 1) > 0
         held = (360 - screenTurn()) % 360
         build()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -216,7 +215,7 @@ class LensActivity : ComponentActivity() {
     private fun relabel() {
         close.text = "Close"
         quality.text = if (fast) "1080p\n60" else "4K\n30"; quality.contentDescription = "Quality, " + if (fast) "1080p, 60 frames a second" else "4K, 30 frames a second"
-        steadyChip.text = listOf("Steady\noff", "Steady\non", "Steady\n2")[steady]; steadyChip.contentDescription = listOf("Steady off", "Steady on", "Steady, the second way")[steady]
+        steadyChip.text = if (steady) "Steady\non" else "Steady\noff"; steadyChip.contentDescription = if (steady) "Steady on" else "Steady off"
         val s = seconds(this); length.text = "$s s"; length.contentDescription = "Stops after $s seconds"
     }
 
@@ -251,7 +250,7 @@ class LensActivity : ComponentActivity() {
         look(false)
         close = chip("") { finish() }
         quality = chip("") { fast = !fast; saved.edit().putBoolean("fast", fast).apply(); relabel(); restart() }
-        steadyChip = chip("") { steady = when (steady) { 0 -> 1; 1 -> if (bothWays) 2 else 0; else -> 0 }; saved.edit().putInt("steady", steady).apply(); relabel(); restart() }
+        steadyChip = chip("") { steady = !steady; saved.edit().putInt("steady", if (steady) 1 else 0).apply(); relabel(); restart() }
         length = chip("") { val at = LENGTHS.indexOf(seconds(this)); saved.edit().putInt("seconds", LENGTHS[(at + 1) % LENGTHS.size]).apply(); relabel() }
         guide.setOnClickListener { saved.edit().putBoolean(wholeKey(), !whole(stage.width, stage.height, sideways())).apply(); stage.requestLayout() }
         relabel(); for (v in chips()) v.rotation = -held.toFloat()
@@ -329,12 +328,8 @@ class LensActivity : ComponentActivity() {
         arrange()
     }
 
-    /** Whether the phone has two ways of steadying to choose from. */
-    @Volatile private var bothWays = false
-
     /** On the camera's thread. */
     private fun sensor() {
-        bothWays = runCatching { stabilisers(1).size == 2 }.getOrDefault(false)
         val now = runCatching { about(null)[CameraCharacteristics.SENSOR_ORIENTATION] }.getOrNull() ?: return
         if (now != sensorTurn) { sensorTurn = now; runOnUiThread { stage.requestLayout() } }
     }
@@ -392,10 +387,10 @@ class LensActivity : ComponentActivity() {
     private fun rate(fps: Int) = about(null)[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]?.filter { it.upper == fps }?.maxByOrNull { it.lower }
 
     /** Best first: steadying the recording and the preview alike, then only the recording. */
-    private fun stabilisers(steady: Int): List<Int> {
-        if (steady == 0) return emptyList()
+    private fun stabilisers(steady: Boolean): List<Int> {
+        if (!steady) return emptyList()
         val modes = about(null)[CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES] ?: return emptyList()
-        return listOf(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON).filter { it in modes }.let { if (steady == 2) it.takeLast(1) else it }
+        return listOf(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON).filter { it in modes }
     }
 
     @SuppressLint("MissingPermission") // Checked in onCreate.
@@ -456,9 +451,9 @@ class LensActivity : ComponentActivity() {
         } catch (e: Exception) { next(e) }
     }
 
-    private fun ready(p: Plan) = (if (p.size.width == 3840) "4K" else "${p.size.height}p") + " ${p.fps} fps" + (if (steady > 0 && p.steady == OFF) ", not steadied" else "") + ". The wide-angle lens records too" +
-        // Measured on a Pixel 10 Pro Fold; the second way hasn't been.
-        (if (p.steady == CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION && lenses.wide != null) ", but isn't steadied" else "") +
+    private fun ready(p: Plan) = (if (p.size.width == 3840) "4K" else "${p.size.height}p") + " ${p.fps} fps" + (if (steady && p.steady == OFF) ", not steadied" else "") + ". The wide-angle lens records too" +
+        // Neither way of steadying does anything to the wide lens on a Pixel 10 Pro Fold.
+        (if (p.steady != OFF && lenses.wide != null) ", but isn't steadied" else "") +
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "" else ". No sound: the microphone isn't allowed"
 
     private fun request(camera: CameraDevice, p: Plan, targets: List<Surface>) = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {

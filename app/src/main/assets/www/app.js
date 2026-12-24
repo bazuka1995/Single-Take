@@ -1,4 +1,4 @@
-import { makeTake, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, loadAI } from './engine.js';
+import { makeTake, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, loadAI, timings } from './engine.js';
 const $ = id => document.getElementById(id);
 const App = window.App;
 
@@ -92,7 +92,7 @@ $('record').onclick = () => App.record();
 $('pick').onclick = () => App.pick();
 $('both').onclick = () => App.recordBoth();
 $('both').hidden = !App.hasBoth();
-const KINDS = [['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['calm', 'Skip highlights if little happens'], ['boomerang', 'Boomerang'], ['slow', 'Slow motion'], ['fast', 'Fast forward']];
+const KINDS = [['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang'], ['reverse', 'Reverse'], ['slow', 'Slow motion'], ['fast', 'Fast forward'], ['calm', 'Make less if little happens']];
 /** The kinds that are switched off. */
 const off = new Set((() => { try { return JSON.parse(localStorage.off || '[]'); } catch { return []; } })());
 $('kinds').append(...KINDS.map(([k, name]) => {
@@ -100,8 +100,8 @@ $('kinds').append(...KINDS.map(([k, name]) => {
   i.onchange = () => { i.checked ? off.delete(k) : off.add(k); try { localStorage.off = JSON.stringify([...off]); } catch {} follows(); };
   return l;
 }));
-/** These mean nothing without highlights. */
-function follows() { for (const k of ['music', 'calm']) $('k-' + k).disabled = off.has('highlight'); }
+/** The music means nothing without highlights. */
+function follows() { $('k-music').disabled = off.has('highlight'); }
 follows();
 function drawLengths() {
   $('lengths').replaceChildren(...[15, 30].map(s => { const b = el('button', '', s + ' seconds'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', App.length() === s); b.onclick = () => { App.setLength(s); drawLengths(); }; return b; }));
@@ -261,13 +261,13 @@ async function work(front) {
     });
     if (job.items.length < 2) throw new Error('nothing');
     Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, calm: r.calm, hdr: r.hdr, done: true }); writeMeta(job);
-    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
+    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; seconds: ${timings()}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
     const done = job; job = null;
     App.ended(id, 'Your take is ready');
     if (r.failed.length) toast("Some items couldn't be made on this phone");
     if (screen === 'work' && !queue.length) openTake(done); else if (!r.failed.length) toast('Your take is ready');
   } catch (e) {
-    console.warn('take failed', e?.stack || e); note(() => `take failed after ${Math.round((Date.now() - began) / 1000)} s: ${e?.message || e}`);
+    console.warn('take failed', e?.stack || e); note(() => `take failed after ${Math.round((Date.now() - began) / 1000)} s: ${e?.message || e}; seconds: ${timings()}`);
     const t = job, m = e?.message || ''; job = null;
     const why = m === 'storage' ? 'Your phone is out of space.' : m === 'stopped' ? 'You stopped this one.' : m === 'nothing' ? 'Nothing could be made from that video.' : /^[A-Z].*\.$/.test(m) ? m : 'Something went wrong with that video.';
     // A video that's also in the gallery needn't stay here with nothing to show. A recording always stays.
@@ -290,7 +290,7 @@ function showBy() {
   const { t, i } = open;
   const who = !t.items[i]?.best ? '' : asking === t.id ? 'Asking Gemini Nano for its favourite' : t.nano ? 'Chosen by Gemini Nano'
     : t.later ? 'Gemini Nano hasn’t looked at these yet' : t.nanoSays ? 'Gemini Nano didn’t help: ' + t.nanoSays : '';
-  $('by').textContent = [who, t.items[i]?.best && t.calm ? 'No highlights this time, as little happened' : ''].filter(Boolean).join('. ');
+  $('by').textContent = [who, t.items[i]?.best && t.calm ? 'Little happened, so there’s less this time' : ''].filter(Boolean).join('. ');
 }
 function openTake(t, at = 0) {
   show('take'); pick(null); open = { t, i: -1 };

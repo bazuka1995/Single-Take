@@ -1,12 +1,21 @@
 // Turns one video into a set of photos and clips. Everything runs on the phone.
 import * as MB from './lib/mediabunny.min.mjs';
 import { Human } from './lib/human.esm.js';
+import * as finder from './detect.js';
 import { compose, styleFor, beatOf } from './music.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const even = v => Math.max(2, Math.round(v / 2) * 2);
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; };
-const toBlob = (c, q = 0.94) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Could not write photo')), 'image/jpeg', q));
+/** Seconds spent on each part of the take, for the test report. `spend` adds the time since `from` to a part and gives the time now. */
+let spent = {};
+const spend = (part, from) => { const now = performance.now(); spent[part] = (spent[part] || 0) + (now - from) / 1000; return now; };
+/** What each part took. Asking also clears it, so a take that fails before it starts doesn't show the times of the one before. */
+export const timings = () => { const all = Object.entries(spent); spent = {}; return all.map(([k, s]) => `${k} ${s.toFixed(1)}`).join(', ') || 'none'; };
+async function toBlob(c, q = 0.94) {
+  const at = performance.now();
+  try { return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Could not write photo')), 'image/jpeg', q)); } finally { spend('writing JPEGs', at); }
+}
 /** Lets the screen update. Not setTimeout, which slows right down once the app is in the background. */
 /** Errors that end the whole take. Anything else only loses the item it happened in. */
 const ENDS = new Set(['storage', 'stopped']);
@@ -27,7 +36,7 @@ const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.heigh
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
 const PETS = new Set(['cat', 'dog', 'bird', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe']);
 const LIVELY = new Set(['person', ...PETS]);
-const isPet = o => PETS.has(o.label) && o.score > 0.35;
+const isPet = o => PETS.has(o.label) && o.score > 0.45;
 /** Turns values into their rank within this video, 0..1. */
 const ranks = a => { const s = [...a].sort((x, y) => x - y); return a.map(v => s.length < 2 ? 1 : s.indexOf(v) / (s.length - 1)); };
 
@@ -64,7 +73,7 @@ const sinkFor = (src, longest, poolSize = 0, forClip = false) => {
 // ---------- Looking at the video ----------
 
 let human;
-export async function loadAI() {
+async function startAI() {
   if (human) return human;
   const h = new Human({
     backend: 'webgl', modelBasePath: new URL('./models/', import.meta.url).href,
@@ -76,11 +85,18 @@ export async function loadAI() {
       emotion: { enabled: true, minConfidence: 0.05, skipFrames: 0, skipTime: 0 }, antispoof: { enabled: false }, liveness: { enabled: false },
     },
     body: { enabled: false }, hand: { enabled: false }, gesture: { enabled: false }, segmentation: { enabled: false },
-    object: { enabled: true, modelPath: 'centernet.json', minConfidence: 0.3, maxDetected: 8, skipFrames: 0, skipTime: 0 },
+    // Only used if detect.js can't be. It's loaded when first needed.
+    object: { enabled: false, modelPath: 'centernet.json', minConfidence: 0.3, maxDetected: 8, skipFrames: 0, skipTime: 0 },
   });
   await h.load();
+  // With this on, Human's models can end up sharing each other's shaders, and then the finder sees nonsense for the whole run.
+  h.tf.env().set('WEBGL_USE_SHAPES_UNIFORMS', false);
+  await finder.load(h);
   return human = h;
 }
+let loading = null;
+/** Loads the AI once, however many ask for it at the same time. */
+export const loadAI = () => loading ??= startAI().catch(e => { loading = null; throw e; });
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 /** How open an eye is: its height over its width. About 0.25+ is open, under 0.15 is shut. */
@@ -184,49 +200,83 @@ function ownMove(a, b, TH = Math.max(5, 16 * Math.min(contrast(a), contrast(b)))
   return n > w * h * 0.35 ? own / n : 0;
 }
 
-const facesOf = (r, cv) => (r?.face || []).map(f => readFace(f, cv.width, cv.height)).filter(f => f.score > 0.4 && f.w > 0.02).map(f => ({ ...f, sharp: faceSharpness(cv, f) }));
+/**
+ * Whether something that might be a face is one. The finder takes car wheels for faces, often in many frames in a row, so it looks
+ * again at just that part of the picture, enlarged and not squashed to a square. A real face is nearly always found again there.
+ * Asking for a higher score instead doesn't do: turned, dark or downcast faces score as low as wheels. Nor does the face mesh being
+ * sure (`meshSure`), as it sometimes is of wheels too, but then a weaker second find is enough.
+ */
+const LOOK = 256, look = canvas(LOOK, LOOK), lookCtx = look.getContext('2d');
+async function isFace(ai, cv, [x, y, w, h], meshSure) {
+  ai.config.object.enabled = false;
+  const middle = ([x, y, w, h]) => Math.abs(x + w / 2 - 0.5) < 0.25 && Math.abs(y + h / 2 - 0.5) < 0.25;
+  for (const wide of [2, 3]) {
+    const s = Math.max(w * cv.width, h * cv.height) * wide;
+    lookCtx.fillStyle = '#777'; lookCtx.fillRect(0, 0, LOOK, LOOK);
+    lookCtx.drawImage(cv, (x + w / 2) * cv.width - s / 2, (y + h / 2) * cv.height - s / 2, s, s, 0, 0, LOOK, LOOK);
+    const r = await ai.detect(look).catch(() => null);
+    if (!r || r.error) return true; // Losing a real face is worse than keeping a wheel.
+    if (r.face.some(f => f.boxScore > (meshSure ? 0.55 : 0.7) && middle(f.boxRaw))) return true;
+  }
+  return false;
+}
+/** The faces in what the AI found. This turns `object.enabled` off, so set it again before each `detect` that should look for things. */
+async function facesOf(ai, r, cv) {
+  const faces = [];
+  for (const raw of r?.face || []) {
+    const f = readFace(raw, cv.width, cv.height);
+    if (f.score > 0.4 && f.w > 0.02 && (f.score > 0.75 || await isFace(ai, cv, raw.boxRaw, raw.faceScore > 0.985))) faces.push({ ...f, sharp: faceSharpness(cv, f) });
+  }
+  return faces;
+}
 
 export async function analyse(src, tick = () => {}) {
-  const ai = await loadAI().catch(e => { console.warn('AI unavailable', e); return null; });
+  let at = performance.now(); const ai = await loadAI().catch(e => { console.warn('AI unavailable', e); return null; });
+  at = spend('starting AI', at);
   // Long videos get more looks, to find the action, but the AI only sees up to 90 of them.
   const count = Math.round(clamp(src.duration * 6, 12, 400)), every = Math.ceil(count / 90), step = src.duration / count;
   const times = Array.from({ length: count }, (_, i) => src.start + (i + 0.5) * step);
   const sink = sinkFor(src, 640, 2), frames = [];
   let i = 0, prev = null, objects = [], faces = [], looked = 0;
   for await (const got of sink.canvasesAtTimestamps(times)) {
-    const t = times[i];
+    const t = times[i]; at = spend('reading frames', at);
     if (got) {
       const m = measure(got.canvas), move = prev ? compare(prev, m) : { amount: 0, x: 0.5, y: 0.5 };
-      const seen = i % every === 0, own = prev ? ownMove(prev, m) : 0;
+      const seen = i % every === 0, own = prev ? ownMove(prev, m) : 0; at = spend('measuring', at);
       if (ai && seen) {
         // Things and people change slowly, so looking for them every third frame is enough.
-        const things = i % (3 * every) === 0; ai.config.object.enabled = things;
+        const things = i % (3 * every) === 0; ai.config.object.enabled = things && !finder.ready();
         const r = await ai.detect(got.canvas).catch(() => null);
-        faces = facesOf(r, got.canvas); if (r) looked++;
-        if (things) objects = (r?.object || []).map(o => ({ label: o.label, score: o.score, x: o.boxRaw[0], y: o.boxRaw[1], w: o.boxRaw[2], h: o.boxRaw[3] }));
+        faces = await facesOf(ai, r, got.canvas); if (r) looked++;
+        if (things && finder.ready()) objects = await finder.find(got.canvas).catch(e => { console.warn('Finder stopped', e); finder.unload(); return []; });
+        // Human's own finder is less sure of itself: 0.35 there is about as good as 0.45 here.
+        else if (things) objects = (r?.object || []).map(o => ({ label: o.label, score: Math.min(1, o.score * 1.3), x: o.boxRaw[0], y: o.boxRaw[1], w: o.boxRaw[2], h: o.boxRaw[3] }));
+        at = spend(i ? 'AI' : 'first AI look', at); // The first one also gets the models ready.
       }
       frames.push({ i, t, m, move, own, faces, objects, seen });
       prev = m;
     }
     tick(++i / count);
-    await breathe(); await rest();
+    await breathe(); await rest(); at = performance.now();
   }
   if (!frames.length) throw new Error("Couldn't read any frames from that video.");
   if (frames[1]) frames[0].move = frames[1].move;
   score(frames);
-  const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(f => f.own > MOVED)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)`;
+  const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(f => f.own > MOVED)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)${ai && !finder.ready() ? ', older finder' : ''}`;
   console.log(quiet);
   return { frames, step, quiet, calm: looked * every >= frames.length / 2 && isCalm(frames, step) };
 }
 
 /** The share of the picture that has to move by itself to count: about a ball 30 pixels wide in a picture 960 wide. */
 const MOVED = 0.001;
-/** The finder calls whole pictures of floors and shelves a zebra, so something that fills the picture only counts if it's likely and sure. */
-const isAlive = o => LIVELY.has(o.label) && (o.w * o.h < 0.8 || ['person', 'cat', 'dog', 'bird'].includes(o.label) && o.score > 0.45);
+/** Finders can take a whole picture of a floor or a wall for a wild animal, so something that fills the picture only counts if it's likely. */
+const isAlive = o => LIVELY.has(o.label) && o.score > 0.45 && (o.w * o.h < 0.8 || ['person', 'cat', 'dog', 'bird'].includes(o.label));
+/** Whether there's someone to look at: a face, a person or an animal. */
+const isLively = f => f.faces.length > 0 || f.objects.some(isAlive);
 /** Whether nothing happens: no face, person or pet, and nothing moving by itself, for a second in all. Camera movement doesn't count. */
 export function isCalm(frames, step) {
   const long = test => { const n = frames.filter(test).length; return n >= clamp(Math.ceil(1 / step), 2, 3) && n * step >= 1; };
-  const alive = long(f => f.faces.length || f.objects.some(isAlive)), moving = long(f => f.own > MOVED);
+  const alive = long(isLively), moving = long(f => f.own > MOVED);
   return !alive && !moving;
 }
 
@@ -276,7 +326,7 @@ export function alike(a, b) {
   const avg = (f, k) => f.faces.reduce((s, x) => s + x[k], 0) / f.faces.length;
   if (a.faces.length && ['eyes', 'smile', 'facing'].some(k => Math.abs(avg(a, k) - avg(b, k)) > 0.3)) return false;
   // Someone small in a wide view changes few patches, but where they are matters.
-  const who = f => [...f.faces, ...f.objects.filter(o => isAlive(o) && o.score > 0.35)][0], one = who(a), two = who(b);
+  const who = f => [...f.faces, ...f.objects.filter(isAlive)][0], one = who(a), two = who(b);
   if (one && two ? Math.hypot(one.x + one.w / 2 - two.x - two.w / 2, one.y + one.h / 2 - two.y - two.h / 2) > 0.18 : (one || two)?.score > 0.5) return false;
   const p = quarter(a.m), q = quarter(b.m), { w, h } = p, R = 6, P = 4; let best = Infinity, dx = 0, dy = 0, light = 0;
   for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) {
@@ -302,7 +352,7 @@ export function pickBest(frames, want) {
   const order = frames.filter(f => f.seen !== false).sort((a, b) => b.score - a.score), above = k => order.filter(f => f.score >= order[0].score * k);
   // Rather a few different shots than a full set of near copies: the last, loosest passes only make it up to three. The very last is
   // for videos with hardly any good frames. If the good ones are just alike, it would only add blinks and people looking away.
-  for (const [gap, differ, enough, good] of [[span / (want * 1.6), 0.03, want, 0.72], [span / (want * 2), 0.018, want, 0.72], [span / (want * 4), 0, 3, 0.72], [span / (want * 4), 0, 3, 0.5]])
+  for (const [gap, differ, enough, good] of [[span / (want * 1.6), 0.03, want, 0.72], [span / (want * 2), 0.018, want, 0.72], [span / (want * 4), 0, Math.min(3, want), 0.72], [span / (want * 4), 0, Math.min(3, want), 0.5]])
     for (const f of above(good)) {
       if (chosen.length >= enough || good < 0.72 && above(0.72).length >= 3) break;
       if (chosen.every(c => Math.abs(c.t - f.t) >= gap && compare(c.m, f.m).amount >= differ && !alike(c, f))) chosen.push(f);
@@ -337,7 +387,7 @@ async function refine(src, f, step) {
     if (n === own || n.s < own.s * 1.08) break;
     if (!f.faces.length || !human) { best = { ...f, t: n.t }; break; }
     human.config.object.enabled = false;
-    const faces = facesOf(await human.detect(n.canvas).catch(() => null), n.canvas);
+    const faces = await facesOf(human, await human.detect(n.canvas).catch(() => null), n.canvas);
     if (faces.length >= f.faces.length && mood(faces) >= mood(f.faces) - 0.12 && Math.min(...faces.map(x => x.eyes)) >= Math.min(...f.faces.map(x => x.eyes)) - 0.2) { best = { ...f, t: n.t, faces }; break; }
   }
   near.forEach(n => { n.canvas.width = 0; });
@@ -377,10 +427,10 @@ export function subjectOf(f) {
     const big = Math.max(...f.faces.map(a => a.w * a.h));
     return { kind: 'face', ...join(f.faces.filter(a => a.w * a.h > big * 0.3)) };
   }
-  const live = f.objects.filter(o => LIVELY.has(o.label) && o.score > 0.35);
+  const live = f.objects.filter(o => LIVELY.has(o.label) && o.score > 0.45);
   if (live.length) return { kind: live[0].label, ...join(live.sort((a, b) => b.score - a.score).slice(0, 3)) };
   const thing = [...f.objects].sort((a, b) => b.score * b.w * b.h - a.score * a.w * a.h)[0];
-  if (thing && thing.score > 0.4) return { kind: thing.label, x: thing.x, y: thing.y, w: thing.w, h: thing.h };
+  if (thing && thing.score > 0.45) return { kind: thing.label, x: thing.x, y: thing.y, w: thing.w, h: thing.h };
   if (f.move.amount > 0.02) return { kind: 'action', x: f.move.x - 0.15, y: f.move.y - 0.15, w: 0.3, h: 0.3 };
   return null;
 }
@@ -397,7 +447,7 @@ export function cropFor(s, W, H, ratio) {
 /** Only the best face, or the clearest animal or person. */
 function oneOf(f) {
   if (f.faces.length > 1) { const [b] = [...f.faces].sort((a, b) => b.w * b.h * (1 + b.eyes + b.smile) - a.w * a.h * (1 + a.eyes + a.smile)); return { kind: 'face', x: b.x, y: b.y, w: b.w, h: b.h }; }
-  const [o] = f.objects.filter(o => LIVELY.has(o.label)).sort((a, b) => b.score - a.score);
+  const [o] = f.objects.filter(o => LIVELY.has(o.label) && o.score > 0.45).sort((a, b) => b.score - a.score);
   return o && !f.faces.length ? { kind: o.label, x: o.x, y: o.y, w: o.w, h: o.h } : null;
 }
 /** A crop that doesn't cut anyone's face: of everyone if they fit, else of one person, else nothing. */
@@ -408,7 +458,7 @@ export function goodCrop(f, W, H, ratio) {
   for (const s of [all, oneOf(f)]) {
     if (!s) continue;
     const b = cropFor(s, W, H, ratio), people = s.kind === 'face';
-    if (people ? whole(s, b) && f.faces.every(x => whole(x, b) || apart(x, b)) : s === all && f.objects.length < 2 || whole(s, b) || !LIVELY.has(s.kind)) return b;
+    if (people ? whole(s, b) && f.faces.every(x => whole(x, b) || apart(x, b)) : s === all && f.objects.filter(isAlive).length < 2 || whole(s, b) || !LIVELY.has(s.kind)) return b;
   }
   return null;
 }
@@ -466,11 +516,11 @@ async function encodeAs(kind, w, h, fps, draw, audio) {
     await output.start();
     const sound = a ? a.add(audio).then(() => a.close()) : null;
     sound?.catch(() => {});
-    let n = 0, poster = null;
-    for await (const _ of draw(ctx, w, h)) { await rest(); if (!n) poster = await thumb(c); await v.add(n / fps, 1 / fps); n++; }
-    v.close(); await sound;
+    let n = 0, poster = null, at = performance.now();
+    for await (const _ of draw(ctx, w, h)) { spend('clip frames', at); await rest(); if (!n) poster = await thumb(c); at = performance.now(); await v.add(n / fps, 1 / fps); n++; at = spend('encoding', at); }
+    at = spend('clip frames', at); v.close(); await sound;
     if (!n) throw new Error('No frames');
-    await output.finalize();
+    await output.finalize(); spend('finishing clips', at);
     return { blob: new Blob([output.target.buffer], { type: 'video/mp4' }), poster };
   } catch (e) { await output.cancel().catch(() => {}); throw e; }
 }
@@ -490,22 +540,51 @@ export function busiest(frames, len, avoid = []) {
   return best;
 }
 
+/** Two seconds at double speed, forwards and back, twice. */
 async function boomerang(src, A) {
-  const s = busiest(A.frames, Math.min(1.1, src.duration)), fps = 30, n = Math.max(4, Math.round((s.b - s.a) * fps));
+  const s = busiest(A.frames, Math.min(2, src.duration)), fps = 30, n = Math.max(4, Math.round((s.b - s.a) / 2 * fps));
   // These frames are all held in memory to play backwards, so they're kept to about 720p.
   const sink = sinkFor(src, 1280, 0, true), hold = [];
-  for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => Math.min(s.a + i / fps, src.end - 0.01)))) if (g) hold.push(g.canvas);
+  for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => Math.min(s.a + 2 * i / fps, src.end - 0.01)))) if (g) hold.push(g.canvas);
   const loop = [...hold, ...hold.slice(1, -1).reverse()];
   return encode(sink.w, sink.h, fps, async function* (ctx) {
-    for (let r = 0; r < 3; r++) for (const f of loop) { ctx.drawImage(f, 0, 0); yield; }
+    for (let r = 0; r < 2; r++) for (const f of loop) { ctx.drawImage(f, 0, 0); yield; }
     ctx.drawImage(hold[0], 0, 0); yield;
   }).finally(() => hold.forEach(c => { c.width = c.height = 0; }));
 }
 
-async function fastForward(src, longest) {
-  const speed = clamp(src.duration / 5, 2, 90), fps = 30, n = Math.floor(src.duration / speed * fps), sink = sinkFor(src, longest, 3, true);
+/** The liveliest few seconds played backwards. Only a third of a second is held in memory at a time. */
+async function reverse(src, A, longest) {
+  const s = busiest(A.frames, Math.min(4, src.duration)), fps = 30, HOLD = 10, sink = sinkFor(src, longest, HOLD, true);
+  const times = Array.from({ length: Math.max(4, Math.round((Math.min(s.b, src.end) - s.a) * fps)) }, (_, i) => s.a + i / fps).filter(t => t < src.end);
+  return encode(sink.w, sink.h, fps, async function* (ctx) {
+    for (let end = times.length; end > 0; end -= HOLD) {
+      const held = [];
+      for await (const g of sink.canvasesAtTimestamps(times.slice(Math.max(0, end - HOLD), end))) if (g) held.push(g.canvas);
+      for (const c of held.reverse()) { ctx.drawImage(c, 0, 0); yield; }
+    }
+  });
+}
+
+/** When to take each frame of the fast forward: `speed` times as fast, easing down to `slow` times between `a` and `b`. */
+export function fastPlan(start, end, speed, fps, best = null, slow = 1) {
+  const times = [], EASE = 0.5;
+  for (let t = start; t < end - 0.001 && times.length < 5000;) {
+    times.push(t);
+    const away = best ? Math.max(best.a - t, t - best.b, 0) / EASE : 1, k = clamp(away), ease = k * k * (3 - 2 * k);
+    // At high speeds one step could jump right over the best moment, so it never goes past where that starts.
+    const next = t + (slow + (speed - slow) * ease) / fps; t = best && t < best.a && next > best.a ? best.a : next;
+  }
+  return times;
+}
+/** The whole video quickly. It slows down for the best moment if there's someone in it to see. */
+async function fastForward(src, A, longest) {
+  const speed = clamp(src.duration / 15, 3, 90), fps = 30, sink = sinkFor(src, longest, 3, true), long = Math.min(1.5, src.duration / 5);
+  const s = busiest(A.frames, long), here = A.frames.filter(f => f.t >= s.a && f.t < s.b), alive = here.filter(isLively).length > here.length / 2;
+  // Below 50 fps there aren't enough frames for real slow motion, so it only drops to the ordinary speed.
+  const times = fastPlan(src.start, src.end, speed, fps, alive ? s : null, src.fps >= 50 ? 0.5 : 1);
   return { speed, ...await encode(sink.w, sink.h, fps, async function* (ctx) {
-    for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => src.start + i * speed / fps))) if (g) { ctx.drawImage(g.canvas, 0, 0); yield; }
+    for await (const g of sink.canvasesAtTimestamps(times)) if (g) { ctx.drawImage(g.canvas, 0, 0); yield; }
   }) };
 }
 
@@ -640,12 +719,16 @@ export function applyVerdict(shots, v) {
  * too much for the phone the first time. `skip` lists kinds not to make.
  */
 export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, taken = null, progress = () => {} }) {
-  await rest(); filmed = taken ? new Date(taken) : null;
+  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; let at = performance.now();
+  const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
   const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
+  at = spend('opening', at);
   progress(0.02, src.duration > 120 ? 'Watching your video. It’s a long one, so this takes a while' : 'Watching your video');
   const A = await analyse(src, p => progress(0.02 + p * 0.48, 'Finding the best moments'));
-  const best = pickBest(A.frames, Math.round(clamp(src.duration / 1.5, 3, 6)));
+  // When nothing happens, a photo or two and the fast forward say it all.
+  const calm = A.calm && src.duration >= 5 && !evenCalm;
+  const best = pickBest(A.frames, calm ? 2 : Math.round(clamp(src.duration / 2.5, 3, 5)));
   console.log(`${A.frames.length} frames, ${A.frames.filter(f => f.faces.length).length} with faces, ${best.length} chosen, ${Math.round(src.fps)} fps, ${src.width}x${src.height}${src.hdr ? ' HDR' : ''}`);
   const jobs = [], job = (label, fn, kind) => { if (!skip.includes(kind)) jobs.push([label, fn]); };
   const photo = async (kind, title, c, extra) => emit({ kind, title, type: 'photo', width: c.width, height: c.height, blob: await toBlob(c), thumb: await thumb(c), ...extra });
@@ -668,39 +751,43 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
     if (!shots.length) throw new Error('No frames');
     if (judge) {
       progress(null, 'Asking Gemini Nano for its favourites');
-      const v = await judge(small).catch(() => null);
+      const asked = performance.now(), v = await judge(small).catch(() => null); spend('Nano', asked);
       if (v) { judged = true; title = v.title; shots = applyVerdict(shots, v); }
     }
     for (const [i, s] of shots.entries()) await emit({ kind: 'best', title: i ? 'Best shot' : 'Top pick', type: 'photo', width: s.w, height: s.h, blob: s.blob, thumb: s.thumb, ...(i ? {} : { best: true }) });
   });
-  job('Cropping in', async () => {
-    let n = 0;
-    for (const s of shots) {
-      const box = n < 2 && goodCrop(s.f, s.w, s.h, n ? 1 : 4 / 5); if (!box) continue;
-      // Not worth offering if it's nearly the whole picture anyway.
-      if (box.w * box.h > s.w * s.h * 0.72 || Math.min(box.w, box.h) < 240) continue;
-      await opened(s, img => photo('crop', 'Smart crop', styled(img, null, box))); n++;
-    }
-  }, 'crop');
-  job('Trying some looks', async () => {
-    const looks = [['mono', 'Black and white'], ['film', 'Film'], ['vivid', 'Vivid']];
-    for (let i = 0; shots.length && i < looks.length; i++) await opened(shots[i % shots.length], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
-  }, 'filter');
-  job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
-  if (src.duration >= 5 && (evenCalm || !A.calm)) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music)), 'highlight');
-  job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
-  if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
-  if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r); }, 'fast');
+  if (!calm) {
+    job('Cropping in', async () => {
+      // One is enough: of someone if there is anyone, else of whatever stands out.
+      for (const s of [...shots.filter(s => isLively(s.f)), ...shots.filter(s => !isLively(s.f))]) {
+        const box = goodCrop(s.f, s.w, s.h, 4 / 5);
+        // Not worth offering if it's nearly the whole picture anyway.
+        if (!box || box.w * box.h > s.w * s.h * 0.72 || Math.min(box.w, box.h) < 240) continue;
+        await opened(s, img => photo('crop', 'Smart crop', styled(img, null, box))); return;
+      }
+    }, 'crop');
+    job('Trying some looks', async () => {
+      // Each on its own photo.
+      const looks = [['mono', 'Black and white'], ['film', 'Film']];
+      for (let i = 0; i < looks.length && i < shots.length; i++) await opened(shots[i], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
+    }, 'filter');
+    job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
+    if (src.duration >= 5) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music)), 'highlight');
+    job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
+    job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest)), 'reverse');
+    if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
+  }
+  if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, A, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r); }, 'fast');
 
   const clips = 4; let done = 0;
   const weight = j => /shots|Crop|looks|collage/i.test(j[0]) ? 1 : clips, total = jobs.reduce((n, j) => n + weight(j), 0);
   for (const j of jobs) {
-    progress(0.5 + 0.5 * done / total, j[0]);
-    try { await j[1](); } catch (e) { if (ENDS.has(e?.message)) throw e; console.warn(j[0], e); failed.push(j[0] + ': ' + (e?.message || e)); }
+    progress(0.5 + 0.5 * done / total, j[0]); at = performance.now();
+    try { await j[1](); } catch (e) { if (ENDS.has(e?.message)) throw e; console.warn(j[0], e); failed.push(j[0] + ': ' + (e?.message || e)); } finally { spend(j[0], at); }
     done += weight(j); await breathe(); await rest();
   }
   progress(1, 'Done');
-  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, fps: src.fps, quiet: A.quiet, calm: A.calm && src.duration >= 5 && !evenCalm && !skip.includes('highlight'), analysis: A };
+  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, fps: src.fps, quiet: A.quiet, calm, analysis: A };
 }
 
 /** One frame of the video as a full-size photo. */

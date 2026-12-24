@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../app/src/main/assets/www/engine.js', import.meta.url), 'utf8');
 const part = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); if (a < 0 || b < 0) throw new Error('engine.js changed: ' + from); return src.slice(a, b); };
-const { ownMove, isCalm, alike, pickBest } = new Function('clamp', (part('const PETS', 'const isPet') + part('/** How much light and dark', 'const facesOf') + part('/** The share of the picture', 'function score') + part('/** A quarter of the size', '/** Sharpness at the size the canvas')).replace(/export /g, '') + ';return { ownMove, isCalm, alike, pickBest }')((v, a = 0, b = 1) => Math.min(b, Math.max(a, v)));
+const { ownMove, isCalm, alike, pickBest } = new Function('clamp', (part('const PETS', 'const isPet') + part('/** How much light and dark', '/**\n * Whether something that might be a face') + part('/** The share of the picture', 'function score') + part('/** A quarter of the size', '/** Sharpness at the size the canvas')).replace(/export /g, '') + ';return { ownMove, isCalm, alike, pickBest }')((v, a = 0, b = 1) => Math.min(b, Math.max(a, v)));
 
 const W = 192, H = 108, at = (x, y) => 120 + 45 * Math.sin(x / 9) * Math.cos(y / 7) + 30 * Math.sin((x + 2 * y) / 23) + 12 * Math.sin(x / 2.3 + y / 3.1);
 /** A scene seen with the camera moved by dx, dy and turned a little, and a bright square at `box` that isn't part of it. */
@@ -34,4 +34,6 @@ is('a dog filling the picture', isCalm(thing('dog', 0.8), step), false); is('a f
 is('different: someone small has come in', alike(frame(0, 0), person(0.4)), false);
 const smiles = Array.from({ length: 54 }, (_, i) => ({ ...withFace(face(0.9, i % 9 === 4 ? 0.1 : 1)), t: i / 6, score: i % 9 === 4 ? 0.6 : 0.92 }));
 is('a blink is not added to a steady smile', pickBest(smiles, 6).every(f => f.score > 0.9), true);
+const views = Array.from({ length: 30 }, (_, i) => ({ ...frame(i * 9, 0), t: i / 6, score: 0.9 }));
+is('never more photos than asked for', pickBest(views, 2).length, 2);
 process.exit(bad ? 1 : 0);
