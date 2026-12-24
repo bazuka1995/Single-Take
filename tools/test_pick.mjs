@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../app/src/main/assets/www/engine.js', import.meta.url), 'utf8');
 const part = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); if (a < 0 || b < 0) throw new Error('engine.js changed: ' + from); return src.slice(a, b); };
-const { ownMove, isCalm, alike, pickBest } = new Function('clamp', (part('const PETS', 'const isPet') + part('/** How much light and dark', '/**\n * Whether something that might be a face') + part('/** The share of the picture', 'function score') + part('/** A quarter of the size', '/** Sharpness at the size the canvas')).replace(/export /g, '') + ';return { ownMove, isCalm, alike, pickBest }')((v, a = 0, b = 1) => Math.min(b, Math.max(a, v)));
+const { ownMove, compare, isCalm, alike, pickBest } = new Function('clamp', (part('const PETS', 'const isPet') + part('/** How much light and dark', '/**\n * Whether something that might be a face') + part('/** The share of the picture', 'function score') + part('/** A quarter of the size', '/** Sharpness at the size the canvas')).replace(/export /g, '') + ';return { ownMove, compare, isCalm, alike, pickBest }')((v, a = 0, b = 1) => Math.min(b, Math.max(a, v)));
 
 const W = 192, H = 108, at = (x, y) => 120 + 45 * Math.sin(x / 9) * Math.cos(y / 7) + 30 * Math.sin((x + 2 * y) / 23) + 12 * Math.sin(x / 2.3 + y / 3.1);
 /** A scene seen with the camera moved by dx, dy and turned a little, and a bright square at `box` that isn't part of it. */
@@ -15,7 +15,7 @@ function frame(dx, dy, turn = 0, box = null, half = 11) {
   }
   return { m: { l, w: W, h: H, mean: sum / l.length }, faces: [], objects: [] };
 }
-const film = (n, f) => { const a = Array.from({ length: n }, (_, i) => f(i)); a.forEach((x, i) => { x.own = i ? ownMove(a[i - 1].m, x.m) : 0; }); return a; };
+const film = (n, f) => { const a = Array.from({ length: n }, (_, i) => f(i)); a.forEach((x, i) => { x.own = i ? ownMove(a[i - 1].m, x.m) : 0; x.move = i ? compare(a[i - 1].m, x.m) : { amount: 0 }; }); return a; };
 const shake = i => [3 * Math.sin(i * 1.3), 2.5 * Math.cos(i * 1.7), 0.01 * Math.sin(i)], step = 1 / 6;
 const still = film(30, () => frame(0, 0)), shaken = film(30, i => frame(...shake(i))), pan = film(30, i => frame(i * 3, 0)), lively = film(30, i => frame(...shake(i), [30 + i * 4, 55]));
 const face = (smile, eyes = 1) => ({ x: 0.4, y: 0.3, w: 0.2, h: 0.3, smile, eyes, facing: 1 }), withFace = f => ({ ...frame(0, 0), faces: [f] }), person = x => ({ ...frame(0, 0), objects: [{ label: 'person', score: 0.7, x, y: 0.4, w: 0.05, h: 0.2 }] });
@@ -34,6 +34,12 @@ is('a dog filling the picture', isCalm(thing('dog', 0.8), step), false); is('a f
 is('different: someone small has come in', alike(frame(0, 0), person(0.4)), false);
 const smiles = Array.from({ length: 54 }, (_, i) => ({ ...withFace(face(0.9, i % 9 === 4 ? 0.1 : 1)), t: i / 6, score: i % 9 === 4 ? 0.6 : 0.92 }));
 is('a blink is not added to a steady smile', pickBest(smiles, 6).every(f => f.score > 0.9), true);
+const swept = lively.map(f => ({ ...f, own: 0.01, move: { amount: 0.12 } }));
+is('walking past things', isCalm(swept, step), true); is('something moves while walking', isCalm(swept.map(f => ({ ...f, own: 0.03 })), step), false); is('a small thing crosses while panning', isCalm(swept.map(f => ({ ...f, own: 0.0139 })), step), false);
+is('someone far back for a moment', isCalm(film(72, i => ({ ...frame(0, 0), objects: i > 30 && i < 37 ? person(0.5).objects : [] })), step), true);
+is('a sleeping baby for two seconds', isCalm(film(180, i => i > 60 && i < 73 ? withFace(face(0, 0)) : frame(0, 0)).map(f => ({ ...f, own: 0 })), step), false);
+const passing = o => film(72, i => ({ ...frame(0, 0), objects: i > 30 && i < 40 ? [{ x: 0.2, y: 0.3, w: 0.5, h: 0.5, ...o }] : [] }));
+is('a cat close by for a moment', isCalm(passing({ label: 'cat', score: 0.7 }), step), false); is('a sofa taken for a person', isCalm(passing({ label: 'person', score: 0.55 }).map((f, i) => i > 36 ? { ...f, objects: [] } : f), step), true);
 const views = Array.from({ length: 30 }, (_, i) => ({ ...frame(i * 9, 0), t: i / 6, score: 0.9 }));
 is('never more photos than asked for', pickBest(views, 2).length, 2);
 process.exit(bad ? 1 : 0);

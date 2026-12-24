@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.23)
+## State (24 Dec 2026, release v0.1.29)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -14,7 +14,8 @@ Not tested anywhere, so suspect these first:
   `testFile` extra that skips `importVideo`)
 - the page crashing for lack of memory (`onRenderProcessGone`): the restart and the lighter second try have only been
   tried with a pretend crash
-- speed, heat and memory with 4K, and how HDR video looks
+- how HDR video looks
+- the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
 - H.264 encoding on a phone. The emulator only manages the Main profile (`clips use avc1.4d0028` in the log); a phone should
   do High, and logs nothing then.
 
@@ -28,6 +29,7 @@ Not tested anywhere, so suspect these first:
 ## Map
 - `app/src/main/assets/www/engine.js`: all the AI and media work. `makeTake` is the entry point; `emit` gets each item.
   Order: `open` → `analyse` (up to 90 frames) → `score` → `pickBest` → `refine` → Nano's verdict → photos → clips.
+- `detect.js`: finds people, animals and things. `tools/convert_finder.py` made its model.
 - `music.js`: composes the highlight music. `highlights` cuts to its beat.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
@@ -57,21 +59,32 @@ Not tested anywhere, so suspect these first:
   keeps the buttons in place even if the window turns anyway. `held` decides both the words and how the recording is turned.
 - **The preview fills the screen only if at least 75% of the picture still shows** (folded 81%, unfolded 58%). The small outline
   shows what's recorded and switches; the choice is kept apart for each screen.
-- **Steady only seems to help the normal lens** (measured on the Pixel: the wide one shakes 2.0x as much, against 1.16x with it off).
-  "Steady 2" asks for the other mode, to find out if that helps both. Remove it once that's known. Not to be tried: steadying
-  live. If it matters in Highlights, choose calm wide pieces first, then try the gyroscope.
+- **Steadying only helps the normal lens.** Measured on the Pixel by the twist left at 4-12 Hz: normal .070 off, .007 on; wide .072 off,
+  .035-.055 on. Both of Android's ways do the same and crop the normal lens from 2.0x to 2.3x the wide one, so there's one switch and a saved
+  2 counts as on. Not to be tried: steadying live. If it matters in Highlights, choose calm wide pieces first, then try the gyroscope.
 - **Two lenses film at about 28 instead of 30, and 53 instead of 60** on the Pixel; the cause isn't known. Sound and length are right.
   The report's "before" and "filming" lines are for finding out: rate, gaps, and how frames before a long gap differ.
 - **A take holds four copies of a two-lens recording** (two videos, each here and in the gallery), so the space check goes by length.
 - **Highlights are skipped when nothing happens** (`isCalm`): no face, person or pet, and nothing moving by itself, for a second in
-  all. `ownMove` takes out the camera's own movement first. The object finder calls whole floors a zebra, hence `isAlive`.
+  all. `ownMove` takes out the camera's own movement first. Finders can call a whole floor a zebra, hence `isAlive`.
+  Movement only counts if it's more than the camera's own sweep explains (`isMoving`): walking around a room
+  used to count. Such a take gets one or two photos and the fast forward, or three, a black and white one and the reverse if it looks around
+  (`around`), much like Samsung's. The setting `calm` turns that off.
 - **`alike` lines frames up before comparing**, as shake made every frame of a still room look different. A smile, a blink or a person who
   has walked on makes a different photo. A still scene can give just one. `tools/test_pick.mjs` covers this and `isCalm`.
 - **What counts as a change goes by the picture's `contrast`**, or a dim room looks as if nothing happens. The loosest pass of `pickBest`
   only runs when good frames are scarce, not when they're alike: it used to add blinks to a steady smile.
-- **Highlights are still skipped wrongly** for soft waves, swaying leaves, someone tiny whom the finder misses, or a pet lying still and
-  filling the picture (the finder calls that a zebra too). The setting is the way round it.
+- **Highlights are still skipped wrongly** for soft waves, swaying leaves, someone tiny whom the finder misses, something
+  small moving while the camera sweeps, or someone small and still in view for under a tenth of the video (1 to 3 s). The setting is the way round it.
 - **Very long videos are asked about first** (`longOk`): over 3 minutes or 700 MB. The limits are a guess. "Not now" keeps the video.
+- **`WEBGL_USE_SHAPES_UNIFORMS` must stay off**: with it, Human's models shared shaders and `centernet` saw one "dining table" or "zebra"
+  over the whole picture for a whole run. That, not a weak model, is why pets were never found up to v0.1.27.
+- **`detect.js` runs NanoDet-Plus on Human's own TensorFlow.js.** 0.45 counts as found. It mixes up cat, dog and bird, so never put its
+  label in a title. `centernet` is only the fallback; the report then says "older finder". Remove it once the phone has shown NanoDet works.
+- **Doubtful faces get a second, closer look** (`isFace`): car wheels score 0.41-0.79, as do real faces that are dark, turned or small, so a
+  higher limit would lose a fifth of those. Being there for several frames, eyes and emotion don't tell them apart either.
+- **The clips copy Samsung's**, measured from three real takes: reverse at normal speed; the whole video at 3x, slow for the best moment; a 2 s
+  boomerang at 2x, twice. Theirs gave 4 photos of a cat, 4 of a street, none of a table, no collage, and highlights only of the cat.
 - **Clip sizes are rounded to multiples of 16** (1080 → 1088) because some phone encoders refuse other sizes.
 - **Videos are loaded whole as blobs** before playing, because the request interceptor doesn't serve byte ranges.
 - **`breathe` uses MessageChannel**, not setTimeout, which is slowed right down when the app is in the background.
@@ -103,7 +116,10 @@ Not tested anywhere, so suspect these first:
   recording again although its take exists. Nothing is lost.
 - Slow motion of fast movement looks choppy on 30 fps video. Real frame interpolation would fix it; so does filming at 60.
 - Only the original has its full sound; highlights keep theirs, the other clips are silent.
-- `centernet` finds objects weakly. Crops of things and animals have had little testing.
+- Crops of things and animals have had little testing. Some wheels seen squarely from the side still count as faces.
+- Highlights can open on the owner's own feet, as they count as a person moving.
+- Making a take took 141-158 s on the Pixel for 10-13 s of 4K, and nobody knows on what. The report's `seconds:` says, from v0.1.29.
+  "writing JPEGs", "saving", "Nano", "clip frames", "encoding" and "finishing clips" are also inside the job times. Our own JavaScript is about 1%.
 
 ## Testing
 Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/google-chrome`).

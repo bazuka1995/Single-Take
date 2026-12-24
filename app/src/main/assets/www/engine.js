@@ -262,21 +262,29 @@ export async function analyse(src, tick = () => {}) {
   if (!frames.length) throw new Error("Couldn't read any frames from that video.");
   if (frames[1]) frames[0].move = frames[1].move;
   score(frames);
-  const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(f => f.own > MOVED)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)${ai && !finder.ready() ? ', older finder' : ''}`;
+  const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(isMoving)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)${ai && !finder.ready() ? ', older finder' : ''}`;
   console.log(quiet);
   return { frames, step, quiet, calm: looked * every >= frames.length / 2 && isCalm(frames, step) };
 }
 
 /** The share of the picture that has to move by itself to count: about a ball 30 pixels wide in a picture 960 wide. */
 const MOVED = 0.001;
+/**
+ * Whether something moves by itself. Walking along with the phone makes near things pass far ones, which looks a little like that, but
+ * then nearly the whole picture changes by 10% or more, against 8% for a shaky hand. In such a sweep, more has to move to count.
+ */
+const isMoving = f => f.own > MOVED && (f.move.amount < 0.09 || f.own > 0.1 * f.move.amount);
 /** Finders can take a whole picture of a floor or a wall for a wild animal, so something that fills the picture only counts if it's likely. */
 const isAlive = o => LIVELY.has(o.label) && o.score > 0.45 && (o.w * o.h < 0.8 || ['person', 'cat', 'dog', 'bird'].includes(o.label));
 /** Whether there's someone to look at: a face, a person or an animal. */
 const isLively = f => f.faces.length > 0 || f.objects.some(isAlive);
 /** Whether nothing happens: no face, person or pet, and nothing moving by itself, for a second in all. Camera movement doesn't count. */
 export function isCalm(frames, step) {
-  const long = test => { const n = frames.filter(test).length; return n >= clamp(Math.ceil(1 / step), 2, 3) && n * step >= 1; };
-  const alive = long(isLively), moving = long(f => f.own > MOVED);
+  const long = (test, least = 1) => { const n = frames.filter(test).length; return n >= clamp(Math.ceil(1 / step), 2, 3) && n * step >= least; };
+  // Someone far back in the room for a moment, who doesn't move, doesn't make it a video of them. Someone close by does,
+  // but only if the finder is surer than it is of a brown sofa (0.55).
+  const near = f => f.faces.some(x => x.w * x.h > 0.02) || f.objects.some(o => isAlive(o) && o.score > 0.6 && o.w * o.h > 0.1);
+  const alive = long(near) || long(isLively, clamp(0.1 * frames.length * step, 1, 3)), moving = long(isMoving);
   return !alive && !moving;
 }
 
@@ -326,8 +334,10 @@ export function alike(a, b) {
   const avg = (f, k) => f.faces.reduce((s, x) => s + x[k], 0) / f.faces.length;
   if (a.faces.length && ['eyes', 'smile', 'facing'].some(k => Math.abs(avg(a, k) - avg(b, k)) > 0.3)) return false;
   // Someone small in a wide view changes few patches, but where they are matters.
-  const who = f => [...f.faces, ...f.objects.filter(isAlive)][0], one = who(a), two = who(b);
-  if (one && two ? Math.hypot(one.x + one.w / 2 - two.x - two.w / 2, one.y + one.h / 2 - two.y - two.h / 2) > 0.18 : (one || two)?.score > 0.5) return false;
+  // Which of several people the finder is surest of changes all the time, so it's enough if someone is still in the same place.
+  const who = f => [...f.faces, ...f.objects.filter(isAlive)], one = who(a), two = who(b);
+  const gone = (o, all) => all.every(q => Math.hypot(o.x + o.w / 2 - q.x - q.w / 2, o.y + o.h / 2 - q.y - q.h / 2) > 0.18);
+  if (one.length && two.length ? gone(one[0], two) || gone(two[0], one) : (one[0] || two[0])?.score > 0.5) return false;
   const p = quarter(a.m), q = quarter(b.m), { w, h } = p, R = 6, P = 4; let best = Infinity, dx = 0, dy = 0, light = 0;
   for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) {
     let s = 0, n = 0, off = 0;
@@ -454,11 +464,13 @@ function oneOf(f) {
 export function goodCrop(f, W, H, ratio) {
   const whole = (s, b) => s.x * W >= b.x - 1 && s.y * H >= b.y - 1 && (s.x + s.w) * W <= b.x + b.w + 1 && (s.y + s.h) * H <= b.y + b.h + 1;
   const apart = (s, b) => s.x * W >= b.x + b.w || (s.x + s.w) * W <= b.x || s.y * H >= b.y + b.h || (s.y + s.h) * H <= b.y;
-  const all = subjectOf(f); if (!all) return null;
+  // A close-up of a pet can be wider than any upright crop, which would cut off an eye. A paw or the tip of a tail may go.
+  const kept = (s, b) => Math.max(0, Math.min((s.x + s.w) * W, b.x + b.w) - Math.max(s.x * W, b.x)) * Math.max(0, Math.min((s.y + s.h) * H, b.y + b.h) - Math.max(s.y * H, b.y)) / (s.w * W * s.h * H);
+  const all = subjectOf(f), alone = f.objects.filter(isAlive).length < 2; if (!all) return null;
   for (const s of [all, oneOf(f)]) {
     if (!s) continue;
     const b = cropFor(s, W, H, ratio), people = s.kind === 'face';
-    if (people ? whole(s, b) && f.faces.every(x => whole(x, b) || apart(x, b)) : s === all && f.objects.filter(isAlive).length < 2 || whole(s, b) || !LIVELY.has(s.kind)) return b;
+    if (people ? whole(s, b) && f.faces.every(x => whole(x, b) || apart(x, b)) : whole(s, b) || !LIVELY.has(s.kind) || alone && kept(s, b) > 0.8) return b;
   }
   return null;
 }
@@ -726,9 +738,9 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   at = spend('opening', at);
   progress(0.02, src.duration > 120 ? 'Watching your video. It’s a long one, so this takes a while' : 'Watching your video');
   const A = await analyse(src, p => progress(0.02 + p * 0.48, 'Finding the best moments'));
-  // When nothing happens, a photo or two and the fast forward say it all.
-  const calm = A.calm && src.duration >= 5 && !evenCalm;
-  const best = pickBest(A.frames, calm ? 2 : Math.round(clamp(src.duration / 2.5, 3, 5)));
+  // When nothing happens, a photo or two and the fast forward say it all. Looking around a place gives a little more.
+  const calm = A.calm && src.duration >= 5 && !evenCalm, around = calm && median(A.frames.map(f => f.move.amount)) > 0.07;
+  const best = pickBest(A.frames, calm ? around ? 3 : 2 : Math.round(clamp(src.duration / 2.5, 3, 5)));
   console.log(`${A.frames.length} frames, ${A.frames.filter(f => f.faces.length).length} with faces, ${best.length} chosen, ${Math.round(src.fps)} fps, ${src.width}x${src.height}${src.hdr ? ' HDR' : ''}`);
   const jobs = [], job = (label, fn, kind) => { if (!skip.includes(kind)) jobs.push([label, fn]); };
   const photo = async (kind, title, c, extra) => emit({ kind, title, type: 'photo', width: c.width, height: c.height, blob: await toBlob(c), thumb: await thumb(c), ...extra });
@@ -756,6 +768,10 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
     }
     for (const [i, s] of shots.entries()) await emit({ kind: 'best', title: i ? 'Best shot' : 'Top pick', type: 'photo', width: s.w, height: s.h, blob: s.blob, thumb: s.thumb, ...(i ? {} : { best: true }) });
   });
+  if (around) {
+    job('Trying some looks', async () => opened(shots[0], img => photo('filter', 'Black and white', styled(img, 'mono'))), 'filter');
+    job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest)), 'reverse');
+  }
   if (!calm) {
     job('Cropping in', async () => {
       // One is enough: of someone if there is anyone, else of whatever stands out.
