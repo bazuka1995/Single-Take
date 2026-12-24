@@ -208,7 +208,7 @@ async function add(t) {
     App.working(t.id); App.working(job?.id || '');
     if (screen === 'home') drawHome(); return;
   }
-  queue.push(t); if (job) { toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(!ticked); // Not under someone's fingers while they're choosing.
+  queue.push(t); if (job) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(!ticked); // Not under someone's fingers while they're choosing.
 }
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
