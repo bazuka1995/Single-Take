@@ -33,6 +33,7 @@ Not tested anywhere, so suspect these first:
 - `music.js`: composes the highlight music. `highlights` cuts to its beat.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
+- `LensScreen.kt`: how the camera looks: buttons, words and where they go. It only draws and reports taps.
 - `LensActivity.kt`: the two-lens camera. It tries each `Plan` from best to worst. `TwinRecorder.kt`: writes both files on
   one clock, so a time means the same moment in both. A take made this way has `wide: {name, saved, shift}` in `take.json`.
 - `Work.kt`: the background service and its notifications.
@@ -49,7 +50,7 @@ Not tested anywhere, so suspect these first:
   `LensActivity` needs the CAMERA permission in the manifest, Android refuses `ACTION_VIDEO_CAPTURE` too until it's granted, so it's asked for first (`allowed`).
 - **One Record button** (`offerPhone` in `app.js`): a tap opens `LensActivity`, holding or swiping up offers the phone's camera. Without two
   usable lenses (`hasBoth`) it's always the phone's camera. The hint shows on five openings, or until the gesture is used. `tools/test_button.py` covers it.
-- **With Dual off, or if the phone refuses both lenses, only the normal one films** (`Plan.wide`, one file in `TwinRecorder`). `shift` then means nothing.
+- **With one lens chosen, or if the phone refuses both lenses, only the normal one films** (`Plan.wide`, one file in `TwinRecorder`). `shift` then means nothing.
 - **Two lenses are physical streams 2 and 3 of camera 0** on the Pixel 10 Pro Fold. Tested there with no stabilisation, sound or
   preview: 4K30 and 1080p60 both hold with no drops, and matching frames have identical times in both files.
 - **The normal video is what matters**: if the wide lens, its file or the sound fails, the normal one is still saved. The
@@ -60,6 +61,8 @@ Not tested anywhere, so suspect these first:
   counts as a finished recording and is offered again if the app closes.
 - **The camera screen asks for `LOCKED`, not portrait**: Android ignores portrait on the unfolded screen for apps like this one. `Turned`
   keeps the buttons in place even if the window turns anyway. `held` decides both the words and how the recording is turned.
+- **The camera's look** (Dec 2026): the shutter's ring has a piece per second of the chosen length. Unfolded, the buttons go beside the picture (`roomy`).
+  Words only appear when something changed or isn't as asked (`trouble`). Labels like "Normal lens only" are also what `ci/try.sh` taps.
 - **The preview fills the screen only if at least 75% of the picture still shows** (folded 81%, unfolded 58%). The small outline
   shows what's recorded and switches; the choice is kept apart for each screen.
 - **Steadying only helps the normal lens.** Measured on the Pixel by the twist left at 4-12 Hz: normal .070 off, .007 on; wide .072 off,
@@ -130,6 +133,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_engine.py video.mp4 out/engine      # writes every item, prints timings and scores
     python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
     python3 tools/test_button.py [out]                     # the Record button: tap, hold, swipe
+    tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
     node tools/test_slow.mjs; node tools/test_pick.mjs     # quick checks of the rules, also run on every build
 
 Without a GPU the analysis takes 1 to 3 minutes for a 10 s clip; that says nothing about a phone. Look at the pictures,

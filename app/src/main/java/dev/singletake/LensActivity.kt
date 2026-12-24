@@ -80,40 +80,6 @@ class Lenses(val camera: String, val normal: String?, val wide: String?) {
     }
 }
 
-/** Fills its space with one child, turned in quarter turns. Touches follow it. */
-private class Turned(c: Context) : FrameLayout(c) {
-    private var turn = 0
-    fun turn(degrees: Int) { turn = Math.floorMod(degrees, 360); requestLayout() }
-    override fun onMeasure(w: Int, h: Int) {
-        val a = MeasureSpec.getSize(w); val b = MeasureSpec.getSize(h); val side = turn % 180 != 0
-        getChildAt(0).measure(MeasureSpec.makeMeasureSpec(if (side) b else a, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(if (side) a else b, MeasureSpec.EXACTLY))
-        setMeasuredDimension(a, b)
-    }
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val v = getChildAt(0); val x = (r - l - v.measuredWidth) / 2; val y = (b - t - v.measuredHeight) / 2
-        v.layout(x, y, x + v.measuredWidth, y + v.measuredHeight)
-        v.pivotX = v.measuredWidth / 2f; v.pivotY = v.measuredHeight / 2f; v.rotation = turn.toFloat()
-    }
-}
-
-/** A small upright drawing of the recording, with the part that's on the screen filled in. */
-private class Guide(c: Context) : View(c) {
-    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    private var x = 1f
-    private var y = 1f
-    fun show(x: Float, y: Float) {
-        this.x = x; this.y = y
-        contentDescription = if (x > 0.98f && y > 0.98f) "Showing all of the picture. Fill the screen instead" else "Showing ${(x * y * 100).toInt()} percent of the picture. Show all of it instead"
-        invalidate()
-    }
-    override fun onDraw(canvas: android.graphics.Canvas) {
-        val h = height * 0.96f; val w = h * 9 / 16; val l = (width - w) / 2; val t = (height - h) / 2; val r = width * 0.05f
-        paint.style = android.graphics.Paint.Style.FILL; paint.color = 0x73000000; canvas.drawRoundRect(l, t, l + w, t + h, r, r, paint)
-        paint.color = 0x99FFFFFF.toInt(); canvas.drawRect(l + w * (1 - x) / 2, t + h * (1 - y) / 2, l + w * (1 + x) / 2, t + h * (1 + y) / 2, paint)
-        paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = width * 0.03f; paint.color = Color.WHITE; canvas.drawRoundRect(l, t, l + w, t + h, r, r, paint)
-    }
-}
-
 /**
  * Records the normal and the wide-angle lens at the same time, or only the normal one. That one ends up in files/camera,
  * like any other recording, and the wide one in files/lenses under the same name. The result's "file" is that name, or
@@ -161,22 +127,14 @@ class LensActivity : ComponentActivity() {
     private var tilt = OrientationEventListener.ORIENTATION_UNKNOWN
 
     private lateinit var picture: SurfaceView
-    private lateinit var stage: ViewGroup
-    /** Stays where it is on the phone, however Android turns the window. The words have a layer that follows the hand. */
-    private lateinit var controls: Turned
-    private lateinit var words: Turned
-    private lateinit var guide: Guide
-    private lateinit var length: TextView
+    private lateinit var screen: LensScreen
     /** Which way the phone is held, for the words and for the recording alike. */
     private var held = 0
     private val saved by lazy { settings(this) }
-    private lateinit var button: View
-    private lateinit var status: TextView
-    private lateinit var quality: TextView
-    private lateinit var steadyChip: TextView
-    private lateinit var dualChip: TextView
-    private lateinit var phone: TextView
-    private lateinit var close: TextView
+    /** What was just changed, said once the camera is back. */
+    private var news = ""
+    /** What isn't as it was asked for. Stays on the screen. */
+    private var warning = ""
     private val turning by lazy { object : OrientationEventListener(this) { override fun onOrientationChanged(degrees: Int) { if (degrees >= 0) { tilt = degrees; follow() } } } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -202,27 +160,12 @@ class LensActivity : ComponentActivity() {
 
     // ---------- The screen ----------
 
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun show() = screen.show(fast, steady, dual, seconds(this))
 
-    private fun label(text: String, size: Float) = TextView(this).apply {
-        this.text = text; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, size); gravity = Gravity.CENTER
-    }
-
-    /** A round button that can turn on the spot, so its words are short. */
-    private fun chip(text: String, tap: () -> Unit) = label(text, 13f).apply {
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x73000000) }
-        setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_DIP); maxLines = 2
-        setPadding(dp(8), dp(8), dp(8), dp(8)); setOnClickListener { tap() }
-    }
-
-    private fun chips() = listOf(close, dualChip, steadyChip, quality, length, phone)
-
-    private fun relabel() {
-        close.text = "Close"; phone.text = "Phone\ncamera"; phone.contentDescription = "Phone camera"
-        dualChip.text = if (dual) "Dual\non" else "Dual\noff"; dualChip.contentDescription = if (dual) "Dual on, the wide-angle lens films too" else "Dual off, only the normal lens films"
-        quality.text = if (fast) "1080p\n60" else "4K\n30"; quality.contentDescription = "Quality, " + if (fast) "1080p, 60 frames a second" else "4K, 30 frames a second"
-        steadyChip.text = if (steady) "Steady\non" else "Steady\noff"; steadyChip.contentDescription = if (steady) "Steady on" else "Steady off"
-        val s = seconds(this); length.text = "$s s"; length.contentDescription = "Stops after $s seconds"
+    /** Changes a setting that the camera has to be set up again for. */
+    private fun change(news: String, set: android.content.SharedPreferences.Editor.() -> Unit) {
+        if (recording || ending) return
+        this.news = news; saved.edit().apply(set).apply(); show(); restart()
     }
 
     /** Whether to show all of the picture, with bars, rather than fill the screen. Chosen apart for the folded and unfolded screens. */
@@ -236,55 +179,25 @@ class LensActivity : ComponentActivity() {
 
     private fun build() {
         picture = SurfaceView(this)
-        guide = Guide(this)
-        stage = object : FrameLayout(this) {
-            /** The picture in the shape the camera gives: covering the screen, or all of it with bars. */
-            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-                val w = r - l; val h = b - t
-                if (w == 0 || h == 0) return
-                val sideways = sideways()
-                val (pw, ph) = pictureSize(w, h, sideways, whole(w, h, sideways))
-                picture.measure(View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ph, View.MeasureSpec.EXACTLY))
-                picture.layout((w - pw) / 2, (h - ph) / 2, (w - pw) / 2 + pw, (h - ph) / 2 + ph)
-                // How much of the recording's width and height can be seen, the way the phone stands upright.
-                val x = minOf(1f, w.toFloat() / pw); val y = minOf(1f, h.toFloat() / ph)
-                guide.show(if (sideways == (sensorTurn % 180 == 0)) x else y, if (sideways == (sensorTurn % 180 == 0)) y else x)
-            }
-        }.apply { addView(picture) }
-        status = label("Starting the camera", 15f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE; setPadding(dp(16), dp(8), dp(16), dp(8)); background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0x73000000) } }
-        button = View(this).apply { contentDescription = "Record"; isEnabled = false; alpha = 0.4f; setOnClickListener { if (recording) stop() else record() } }
-        look(false)
-        close = chip("") { finish() }
-        quality = chip("") { fast = !fast; saved.edit().putBoolean("fast", fast).apply(); relabel(); restart() }
-        steadyChip = chip("") { steady = !steady; saved.edit().putInt("steady", if (steady) 1 else 0).apply(); relabel(); restart() }
-        dualChip = chip("") { dual = !dual; saved.edit().putBoolean("dual", dual).apply(); relabel(); restart() }
-        phone = chip("") { usePhone() }
-        length = chip("") { val at = LENGTHS.indexOf(seconds(this)); saved.edit().putInt("seconds", LENGTHS[(at + 1) % LENGTHS.size]).apply(); relabel() }
-        guide.setOnClickListener { saved.edit().putBoolean(wholeKey(), !whole(stage.width, stage.height, sideways())).apply(); stage.requestLayout() }
-        relabel(); for (v in chips()) v.rotation = -held.toFloat()
-        fun row(vararg v: View) = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            v.forEachIndexed { i, c -> addView(c, LinearLayout.LayoutParams(dp(if (c === button) 72 else 60), dp(if (c === button) 72 else 60)).apply { if (i > 0) marginStart = dp(if (c === button || v[i - 1] === button) 40 else 5) }) }
-        }
-        val inner = FrameLayout(this).apply {
-            fun at(gravity: Int) = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity)
-            addView(row(close, dualChip, steadyChip, quality, length), at(Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
-            addView(guide, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.START).apply { bottomMargin = dp(30); marginStart = dp(24) })
-            addView(phone, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.END).apply { bottomMargin = dp(30); marginEnd = dp(24) })
-            addView(button, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24) })
-        }
-        controls = Turned(this).apply { addView(inner) }
-        val line = FrameLayout(this).apply { addView(status, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(112); marginStart = dp(16); marginEnd = dp(16) }) }
-        words = Turned(this).apply { addView(line) }
-        val all = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(stage); addView(words); addView(controls) }
-        setContentView(all)
-        ViewCompat.setOnApplyWindowInsetsListener(all) { _, insets ->
+        screen = LensScreen(this, picture, object : LensScreen.Actions {
+            override fun close() = finish()
+            override fun shutter() { if (recording) stop() else record() }
+            override fun quality() { fast = !fast; change(if (fast) "1080p, 60 frames a second" else "4K, 30 frames a second") { putBoolean("fast", fast) } }
+            override fun steady() { steady = !steady; change(if (steady) "Steady on" else "Steady off") { putInt("steady", if (steady) 1 else 0) } }
+            override fun lenses(both: Boolean) { if (both != dual) { dual = both; change(if (both) "Both lenses" else "Normal lens only") { putBoolean("dual", both) } } }
+            override fun length(seconds: Int) { saved.edit().putInt("seconds", seconds).apply(); show(); if (ready) screen.say("Stops after $seconds seconds" + if (warning == "") "" else ". $warning", ready = true, brief = warning == "") }
+            override fun fit() { saved.edit().putBoolean(wholeKey(), !whole(this@LensActivity.screen.width, this@LensActivity.screen.height, sideways())).apply(); this@LensActivity.screen.arrange() }
+            override fun phone() = usePhone()
+            override fun sideways() = this@LensActivity.sideways()
+            override fun whole(w: Int, h: Int, sideways: Boolean) = this@LensActivity.whole(w, h, sideways)
+            override fun lies() = sensorTurn % 180 == 0
+        })
+        show(); screen.turned(screenTurn(), held, moving = false)
+        setContentView(screen)
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            // The same all round, so nothing moves when the window turns and the bars change sides.
-            val edge = maxOf(maxOf(b.left, b.right), maxOf(b.top, b.bottom))
-            inner.setPadding(0, edge, 0, edge); line.setPadding(0, edge, 0, edge); this.edge = edge; arrange(); insets
+            screen.edge(maxOf(maxOf(b.left, b.right), maxOf(b.top, b.bottom))); insets
         }
-        arrange()
         picture.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(h: SurfaceHolder) { if (dropped) { dropped = false; restart() } }
             // Fires again when setFixedSize has taken effect, which is what setUp waits for.
@@ -301,46 +214,32 @@ class LensActivity : ComponentActivity() {
         })
     }
 
-    private fun look(on: Boolean) {
-        button.background = GradientDrawable().apply { cornerRadius = dp(if (on) 20 else 36).toFloat(); setColor(0xFFE5484D.toInt()); setStroke(dp(4), Color.WHITE) }
-        button.contentDescription = if (on) "Stop" else "Record"
-    }
-
-    private fun say(text: String, ready: Boolean = false) = runOnUiThread { if (!isDestroyed) { status.text = text; button.isEnabled = ready; button.alpha = if (ready) 1f else 0.4f } }
+    /** Whether it can film now. */
+    private var ready = false
+    private fun say(text: String, ready: Boolean = false, brief: Boolean = false) = runOnUiThread { if (!isDestroyed) { this.ready = ready; screen.say(text, ready, brief) } }
 
     private fun screenTurn() = when (((if (Build.VERSION.SDK_INT >= 30) runCatching { display }.getOrNull() else null) ?: getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY))?.rotation) { Surface.ROTATION_90 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_270 -> 270; else -> 0 }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!::stage.isInitialized) return
-        arrange()
+        if (!::screen.isInitialized) return
+        screen.turned(screenTurn(), held, moving = false)
         work.post { sensor() }
         Report.add("screen ${newConfig.screenWidthDp}x${newConfig.screenHeightDp} dp, turned ${screenTurn()}, recording $recording")
     }
-
-    /** Puts the controls where they are on the phone itself, and the words upright. */
-    private fun arrange() {
-        // Held sideways, the buttons are at both ends of the line of text, so it has to wrap between them.
-        val side = if (held % 180 != 0) edge + dp(112) else dp(16)
-        status.layoutParams = (status.layoutParams as FrameLayout.LayoutParams).apply { marginStart = side; marginEnd = side }
-        controls.turn(-screenTurn()); words.turn(-screenTurn() - held); stage.requestLayout()
-    }
-    private var edge = 0
 
     /** Turns only the words and symbols when the phone is turned. Past 50 degrees, so it doesn't flicker at the halfway point. Not while filming, as the recording can't turn either. */
     private fun follow() {
         val off = Math.floorMod(tilt - held + 180, 360) - 180
         if (recording || kotlin.math.abs(off) <= 50) return
-        val before = held; held = (tilt + 45) / 90 % 4 * 90
-        val by = Math.floorMod(before - held + 180, 360) - 180
-        for (v in chips()) v.animate().rotationBy(by.toFloat()).setDuration(200).withEndAction { v.rotation = -held.toFloat() }.start()
-        arrange()
+        held = (tilt + 45) / 90 % 4 * 90
+        screen.turned(screenTurn(), held, moving = true)
     }
 
     /** On the camera's thread. */
     private fun sensor() {
         val now = runCatching { about(null)[CameraCharacteristics.SENSOR_ORIENTATION] }.getOrNull() ?: return
-        if (now != sensorTurn) { sensorTurn = now; runOnUiThread { stage.requestLayout() } }
+        if (now != sensorTurn) { sensorTurn = now; runOnUiThread { screen.arrange() } }
     }
 
     override fun onStart() { super.onStart(); if (::lenses.isInitialized) { turning.enable(); restart() } }
@@ -371,7 +270,7 @@ class LensActivity : ComponentActivity() {
     /** Sets the camera up from the start, with the best settings it takes. */
     private fun restart() {
         if (recording || ending) return
-        say("Starting the camera")
+        say(news.ifEmpty { "Starting the camera" })
         val fast = fast; val steady = steady; val dual = dual
         work.post {
             val mine = ++round
@@ -450,7 +349,7 @@ class LensActivity : ComponentActivity() {
                     try {
                         s.setRepeatingRequest(request(camera, p, listOf(screen)), counter, work)
                         Report.add("lenses: using $p, lenses ${lenses.normal} and ${lenses.wide}")
-                        say(ready(p), ready = true)
+                        runOnUiThread { warning = trouble(p); say(warning.ifEmpty { news }, ready = true, brief = warning == ""); news = "" }
                     } catch (e: Exception) { session = null; next(e) }
                 }
                 override fun onConfigureFailed(s: CameraCaptureSession) { if (mine == round) next("refused") }
@@ -461,11 +360,13 @@ class LensActivity : ComponentActivity() {
         } catch (e: Exception) { next(e) }
     }
 
-    private fun ready(p: Plan) = (if (p.size.width == 3840) "4K" else "${p.size.height}p") + " ${p.fps} fps" + (if (steady && p.steady == OFF) ", not steadied" else "") +
-        (if (p.wide) ". The wide-angle lens records too" else if (dual) ". The wide-angle lens couldn't join in" else "") +
-        // Neither way of steadying does anything to the wide lens on a Pixel 10 Pro Fold.
-        (if (p.wide && p.steady != OFF && lenses.wide != null) ", but isn't steadied" else "") +
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "" else ". No sound: the microphone isn't allowed"
+    /** What isn't as it was asked for, or nothing. */
+    private fun trouble(p: Plan) = listOfNotNull(
+        "The wide-angle lens isn't available, so only the normal one films".takeIf { dual && !p.wide },
+        "The most this phone can do here is ${p.size.height}p, ${p.fps} frames a second".takeIf { p.fps != (if (fast) 60 else 30) || p.size.height != (if (fast) 1080 else 2160) },
+        "Not steadied".takeIf { steady && p.steady == OFF },
+        "No sound, as the microphone isn't allowed".takeIf { checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED },
+    ).joinToString(". ")
 
     private fun request(camera: CameraDevice, p: Plan, targets: List<Surface>) = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
         targets.forEach(::addTarget); setTag(targets.size > 1)
@@ -503,9 +404,8 @@ class LensActivity : ComponentActivity() {
         // Each video is kept in the app and in the gallery, and what's made from them needs room too.
         val room = (if (dual) 4 else 2) * (if (fast) TwinRecorder.bitRate(1920, 1080, 60) else TwinRecorder.bitRate(3840, 2160, 30)) / 8L * seconds(this) + 300_000_000
         if (filesDir.usableSpace < room) { say("Not enough space for ${seconds(this)} seconds. Free up %.1f GB".format((room - filesDir.usableSpace) / 1e9 + 0.05), ready = true); return }
-        recording = true; button.isEnabled = false
-        status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE // Or the time is read out into the recording.
-        for (c in chips() + guide) c.visibility = View.INVISIBLE
+        recording = true; ready = false
+        screen.starting()
         val turn = turn(); val sound = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         work.post {
             val s = session; val r = recorder; val p = plan; val screen = preview
@@ -514,7 +414,7 @@ class LensActivity : ComponentActivity() {
                 Report.add("filming, turned $turn, ${Report.heat(this)}")
                 r.start(turn, sound)
                 s.setRepeatingRequest(request(s.device, p, listOf(screen) + r.surfaces), counter, work)
-                runOnUiThread { began = SystemClock.elapsedRealtime(); look(true); tick() }
+                runOnUiThread { began = SystemClock.elapsedRealtime(); this.screen.filming(true); tick() }
             } catch (e: Exception) { Log.w("SingleTake", "two lenses", e); recording = false; problem() }
         }
     }
@@ -523,17 +423,15 @@ class LensActivity : ComponentActivity() {
         if (!recording || ending) return
         val gone = SystemClock.elapsedRealtime() - began
         if (gone >= longest) return stop()
-        // Not before there's something to keep.
-        if (gone > 1_000) { button.isEnabled = true; button.alpha = 1f }
-        status.text = "%d:%02d of %d:%02d".format(gone / 60_000, gone / 1000 % 60, longest / 60_000, longest / 1000 % 60)
-        status.postDelayed(::tick, 200)
+        screen.time(gone)
+        screen.postDelayed(::tick, 100)
     }
 
     /** Ends the recording and hands it over, also when the app is left or the camera is taken away. */
     private fun stop() {
         if (!recording || ending) return
         ending = true
-        status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        screen.filming(false)
         say("Saving")
         work.post {
             runCatching { session?.stopRepeating() }
@@ -566,7 +464,7 @@ class LensActivity : ComponentActivity() {
     /** Lets go of the camera first, as the phone's own needs it. */
     private fun usePhone() {
         if (recording || ending) return
-        for (c in chips() + button) c.isEnabled = false
+        screen.off()
         work.post { round++; shut(); runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("phone", true)); finish() } }
     }
 

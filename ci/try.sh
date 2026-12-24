@@ -117,9 +117,9 @@ for how in back icon; do
   sleep 10; shot 8-$how
   both || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
 done
-# With Dual off, only the normal lens films, and the choice is kept.
+# With one lens chosen, only the normal lens films, and the choice is kept.
 BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
-tap "Dual on, the wide-angle lens films too" || { echo "Missing: the Dual switch"; exit 1; }
+tap "Normal lens only" || { echo "Missing: the switch to one lens"; exit 1; }
 sleep 6; shot 8b-one; tap Record || { echo "Missing: the record button (one lens)"; exit 1; }
 sleep 5; adb shell input tap $at
 for i in $(seq 1 12); do sleep 5; [ "$(gallery)" -gt "$BEFORE" ] && break; done; sleep 10
