@@ -8,6 +8,7 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 - **Hold Record and swipe up** for the phone's own camera instead, or tap *Phone* inside.
 - **Choose video** picks one you already have.
 - **Share** one or more videos to Single Take from Google Photos or any other app.
+- **Trim first**: when you choose or share one video, drag the two handles to pick the part you want and tap *Use this part*, or tap *Use all of it*. Your original video in the gallery isn't changed, and the app keeps its copy whole too. Go back and the video waits on the home screen as *Not finished*, where you can still pick a part. Several videos at once, or one that arrives while a take is being made, are used whole.
 
 ## What comes out
 - **Best shots** (up to 5): sharp, well exposed frames that differ from each other. With people in view it looks first for smiles, faces turned to the camera and open eyes. Pets count as much as people, and a shot with both does best. The top pick gets a crown.
@@ -27,7 +28,7 @@ Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, 
 
 **Free up space** in the settings removes the app's own copies of recordings that are still in the gallery. It checks first, and asks. Photos and clips stay, but those takes can no longer show the original or keep frames from it. Videos you chose or shared in stay, unless you saved them to the gallery from here.
 
-You can leave the app or lock the phone while it works: a notification shows how far it is, and tells you when it's ready. Gemini Nano only works with the app on screen, so it makes its choice when you come back. Swiping the app away stops it. If that happens, the take is marked *Not finished*: open it and tap *Try again*.
+You can leave the app or lock the phone while it works: a notification shows how far it is, and tells you when it's ready. Gemini Nano only works with the app on screen, so it makes its choice when you come back. Swiping the app away stops it. If that happens, the take is marked *Not finished*: open it and tap *Try again*, or choose a part of the video first.
 
 ## Gemini Nano
 On phones where AICore offers the ML Kit Prompt API (such as Pixel 9 and newer), Gemini Nano looks at the finalists, chooses the top pick, drops weak ones and names the take. Without it the app's own scoring decides. The top pick says when Nano chose it, or why it couldn't.

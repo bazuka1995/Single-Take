@@ -1,4 +1,5 @@
 import { makeTake, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, timings } from './engine.js';
+import { openTrim, closeTrim, canCut, clock } from './trim.js';
 const $ = id => document.getElementById(id);
 const App = window.App;
 
@@ -11,14 +12,14 @@ window.fromApp = (event, d) => {
   if (event === 'opening') { opening++; showNow(); }
   if (event === 'say') toast(d.text);
   if (event === 'problem') { if (opening) opening--; showNow(); toast(d.text); }
-  if (event === 'video') { if (opening) opening--; add(d); }
+  if (event === 'video') { if (opening) opening--; handed.add(d.id); add(d); }
   if (event === 'unsure') { unsure.push(d.file); askUnsure(); }
   if (event === 'crashed') crashed(d.id);
   if (event === 'nanoProgress') showNano(d);
   if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && t.id !== job?.id && !queue.some(q => q.id === t.id)) openTake(t); }
   if (event === 'filming') pauseMaking(d.on);
   if (event === 'hidden') { away = true; quiet(); }
-  if (event === 'shown') { away = false; checkNano().then(askLater); if (screen === 'work') play($('source')); if (screen === 'take') play(playing()); }
+  if (event === 'shown') { away = false; if (missed) { missed = false; toast('You’d left the app, so all of your video is used'); } checkNano().then(askLater); if (screen === 'work') play($('source')); if (screen === 'take') play(playing()); }
 };
 for (const [k, v] of Object.entries(JSON.parse(App.colours()))) document.documentElement.style.setProperty('--' + k, v);
 
@@ -47,8 +48,9 @@ const play = v => { if (!away) v?.play().catch(() => {}); };
 /** Pauses everything. Hiding a video doesn't stop its sound. */
 const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
+  if (s !== 'trim') leaveTrim?.(null);
   screen = s; ticked = null; quiet(); bubble(false);
-  for (const k of ['home', 'work', 'take']) $(k).hidden = k !== s;
+  for (const k of ['home', 'work', 'trim', 'take']) $(k).hidden = k !== s;
   if (s === 'home') { open = null; clearPager(); drawHome(); }
   if (s === 'work') play($('source'));
 }
@@ -190,26 +192,75 @@ function showNow() {
 }
 /** Longer or bigger than this is worth asking about first. */
 const LONG = 180, BIG = 700e6;
-/** Asks before starting on a very long video, one at a time. */
-let askingLong = Promise.resolve();
-async function longOk(t) {
-  if (away || !(t.seconds > LONG || t.bytes > BIG)) return true;
-  const last = askingLong; let done; askingLong = new Promise(ok => { done = ok; });
-  await last; while (answer) await new Promise(r => setTimeout(r, 300));
-  const m = Math.round(t.seconds / 60), what = t.seconds > LONG ? `This video is about ${m} minutes long` : 'This is a very big video';
-  const go = await confirm(`${what}, so it may be slow or too much for your phone. Trimming it first works better.`, 'Not now', 'Make it anyway');
-  done(); return go;
+/** How much of a video a take is made from. */
+const lengthOf = t => t.part ? t.part.to - t.part.from : t.seconds, bytesOf = t => t.seconds ? t.bytes * Math.min(1, lengthOf(t) / t.seconds) : t.bytes;
+const tooMuch = t => lengthOf(t) > LONG || bytesOf(t) > BIG;
+/** The videos the phone has just brought in and still expects to be made. */
+const handed = new Set();
+/** Tells the phone nothing is being made of this video for now, or the notification stays. Said for this video first, as it goes on expecting one. */
+const letGo = t => { if (handed.delete(t.id)) { App.working(t.id); App.working(job?.id || ''); } };
+/** Not while a take is being made, which needs the video hardware too, nor under someone's fingers while they're choosing takes. */
+const canTrim = () => !away && !job && !queue.length && !ticked;
+/** Whether a video came in to be trimmed with nobody there. */
+let missed = false;
+/** Ends the trim screen, if it's open. Anything that shows another screen calls it with null. */
+let leaveTrim = null;
+/** Lets the person choose the part to use. Gives true once they have, null if they left, or false if the video can't be shown for it. */
+async function trim(t) {
+  const how = await new Promise(ok => {
+    leaveTrim = ok; show('trim');
+    const use = async part => {
+      const next = { ...t, part }; if (!part) delete next.part;
+      if (tooMuch(next) && !await confirm(`${tooLong(next)} A shorter part works better.`, 'Choose again', 'Make it anyway') || leaveTrim !== ok) return;
+      if (part || t.part) { delete t.part; Object.assign(t, next); App.writeMeta(t.id, JSON.stringify(t)); } // Now, or it's forgotten if the app closes while this one waits.
+      ok(true);
+    };
+    // Said once it can be seen and not before, as the phone can't stop and start in a moment.
+    openTrim(url(t.id, t.items.find(i => i.kind === 'original').name), t.part, use).then(shown => { if (!shown) ok(false); else if (leaveTrim === ok) letGo(t); });
+  });
+  leaveTrim = null; closeTrim(); return how;
 }
-/** Adds a take to the line. Only the one the person just brought in may change the screen. */
-async function add(t) {
-  if (t.seconds > LONG || t.bytes > BIG) if (!await longOk(t)) {
-    // It stays on the home screen, not finished, so nothing is lost.
-    t.why = 'You chose not to make this one yet. It’s a very long video.'; App.writeMeta(t.id, JSON.stringify(t));
-    // Said for this video first, or the phone goes on thinking it's still to be made and the notification stays.
-    App.working(t.id); App.working(job?.id || '');
-    if (screen === 'home') drawHome(); return;
+const tooLong = t => `${lengthOf(t) > LONG ? `${t.part ? 'That part' : 'This video'} is about ${Math.round(lengthOf(t) / 60)} minutes long` : t.part ? 'That part is very big' : 'This is a very big video'}, so it may be slow or too much for your phone.`;
+/** Asks before starting on a very long video. */
+async function longOk(t, can = canTrim()) {
+  letGo(t);
+  if (!can) return confirm(`${tooLong(t)} Trimming it first works better: with “Not now” it stays here, and you can trim it later.`, 'Not now', 'Make it anyway');
+  const go = await confirm(`${tooLong(t)} Trimming it first works better.`, 'Make it anyway', 'Trim it');
+  if (!go) return go === false; // Dismissed is null.
+  const how = await trim(t); if (how === false) toast(CANT); return how;
+}
+const CANT = 'This video can’t be shown for trimming';
+/** Whatever has to be asked before a take is made of this video. False or null if it's not to be made now. `one` is as in `add`. */
+async function mayMake(t, one) {
+  if (away) { missed ||= !!one; return true; }
+  if (one && canTrim()) {
+    const how = await trim(t); if (how !== false) return how;
+    if (one === 'again') { toast(CANT); show('home'); return null; }
+    toast(CANT + ', so all of it is used');
+  } else if (one) toast(job ? 'Next in line, after this one. All of it is used, as you can’t trim while a take is being made.' : 'All of your video is used, as you were choosing takes');
+  return !tooMuch(t) || longOk(t, screen !== 'trim' && canTrim()); // Still on that screen, it couldn't be shown.
+}
+/** Trimming and questions about videos come one at a time. */
+let turns = Promise.resolve(), inTurn = 0;
+/**
+ * Adds a take to the line. Only the one the person just brought in may change the screen. `one` means they chose or shared just this video,
+ * so they can pick a part of it first; 'again' that they asked to, for one that isn't finished.
+ */
+async function add({ one, ...t }) {
+  if (t.seconds && !canCut(t.seconds)) one = false;
+  if (one || tooMuch(t)) {
+    if (!away && (inTurn || answer)) letGo(t);
+    const last = turns; let done; turns = new Promise(ok => { done = ok; }); inTurn++;
+    await last; while (answer) await new Promise(r => setTimeout(r, 300));
+    const go = await mayMake(t, one).catch(e => { console.warn('ask', e); return true; }); inTurn--; done();
+    if (!go) {
+      // It stays on the home screen, not finished, so nothing is lost.
+      t.why ||= 'You haven’t made this one yet.'; App.writeMeta(t.id, JSON.stringify(t)); letGo(t);
+      if (one === true) toast('Your video is kept here for later');
+      if (screen === 'trim') show('home'); else if (screen === 'home') drawHome(); return;
+    }
   }
-  queue.push(t); if (job) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(!ticked); // Not under someone's fingers while they're choosing.
+  handed.delete(t.id); queue.push(t); if (job) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'trim') show('home'); if (screen === 'home') drawHome(); } else work(!ticked && !leaveTrim); // Not under someone's fingers while they're choosing.
 }
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
@@ -288,13 +339,13 @@ async function work(front) {
   try {
     writeMeta(job); await rest();
     const blob = await (await fetch(url(id, original.name))).blob();
-    $('source').src = src = URL.createObjectURL(blob); if (screen === 'work') play($('source'));
+    src = URL.createObjectURL(blob); $('source').src = src + (t.part ? `#t=${t.part.from},${t.part.to}` : ''); if (screen === 'work') play($('source'));
     // Nano may still be starting up, or may have arrived since. Don't wait long for it.
     if (nano !== 'ready') await Promise.race([checkNano(), new Promise(r => setTimeout(r, 3000))]);
     if (nano === 'ready') App.nanoWarm();
     let nanoSays = ''; ready = Date.now() - began;
     const r = await makeTake(blob, {
-      progress, light: !!t.light, skip: [...off], music: !off.has('music'), evenCalm: off.has('calm'), taken: t.taken,
+      progress, light: !!t.light, skip: [...off], music: !off.has('music'), evenCalm: off.has('calm'), taken: t.taken, part: t.part,
       wide: t.wide && { shift: t.wide.shift, get: async () => (await fetch(url(id, t.wide.name))).blob() },
       judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
@@ -306,7 +357,7 @@ async function work(front) {
     });
     if (job.items.length < 2) throw new Error('nothing');
     Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, calm: r.calm, hdr: r.hdr, done: true }); writeMeta(job);
-    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
+    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s${t.part ? ` of ${t.seconds}` : ''}, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
     // On a line of its own, as the report cuts long ones short.
     note(() => `seconds: getting ready ${(ready / 1000).toFixed(1)}, ${timings()}`);
     const done = job; job = null;
@@ -344,6 +395,8 @@ function openTake(t, at = 0) {
   $('takeTitle').textContent = t.title || when(t.created);
   $('film').replaceChildren(...t.items.map((it, i) => { const c = cell(t.id, it); hold(c, () => picked || pick([it])); c.onclick = () => picked ? pick(picked.includes(it) ? picked.filter(x => x !== it) : [...picked, it]) : $('pager').scrollTo({ left: i * $('pager').clientWidth, behavior: Math.abs(i - open.i) > 2 ? 'instant' : 'smooth' }); return c; }));
   $('unfinished').hidden = t.done !== false; $('unfinished').querySelector('p').textContent = t.why || 'The app was closed before this take was done.';
+  if (t.part) $('unfinished').querySelector('p').textContent += ` It uses ${clock(t.part.from)} to ${clock(t.part.to)}.`;
+  $('change').hidden = !!t.seconds && !canCut(t.seconds); $('change').textContent = t.part ? 'Change the part' : 'Choose a part';
   clearPager(); $('pager').append(...t.items.map(() => el('div', 'page')));
   $('pager').scrollLeft = at * $('pager').clientWidth; turn(at);
 }
@@ -359,6 +412,7 @@ function turn(i) {
 }
 const clearPager = () => { [...$('pager').children].forEach(empty); $('pager').replaceChildren(); };
 $('finish').onclick = () => { const { t } = open; show('home'); add(t); };
+$('change').onclick = () => { if (keeping || saving.has(open.t.id)) return toast('Still saving. Try again in a moment.'); if (job || queue.length) return toast('You can trim it once nothing is being made'); add({ ...open.t, one: 'again' }); };
 function empty(p) { if (p.dataset.src) URL.revokeObjectURL(p.dataset.src); p.dataset.src = ''; p.dataset.on = ''; p.replaceChildren(); }
 async function fill(p, t, it, k) {
   if (p.dataset.on) return; p.dataset.on = 1;

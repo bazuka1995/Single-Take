@@ -29,9 +29,18 @@
   <button id="stop" class="text">Stop</button>
   <div id="arrivals" class="strip"></div>
 </main>
+<main id="trim" class="screen" hidden>
+  <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Choose a part</h2></header>
+  <div class="stage"><video id="cutVideo" playsinline aria-label="Your video"></video></div>
+  <div id="cutRow"><button class="icon" id="cutPlay" aria-label="Play this part"><svg viewBox="0 0 24 24"><path d="M8 5l12 7-12 7z"/><path d="M8 5v14M16 5v14"/></svg></button><p id="cutLength"></p></div>
+  <div id="range"><div id="track"><div id="frames" aria-hidden="true"></div><i class="shade"></i><i class="shade"></i><i id="cutAt"></i>
+    <input type="range" id="cutFrom" min="0" step="0.1" aria-label="Start"><input type="range" id="cutTo" min="0" step="0.1" aria-label="End"><div id="part"><i></i><i></i></div></div></div>
+  <p id="cutHint"></p>
+  <footer><button id="cutAll" class="soft">Use all of it</button><button id="cutUse" class="main">Use this part</button></footer>
+</main>
 <main id="take" class="screen" hidden>
   <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="takeTitle"></h2><button id="select" class="text">Select</button><button class="icon" id="bin" aria-label="Delete this take"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.500 11v5"/></svg></button></header>
-  <div id="unfinished" class="nano" hidden><div><b>Not finished</b><p></p></div><button id="finish">Try again</button></div>
+  <div id="unfinished" class="nano" hidden><div><b>Not finished</b><p></p></div><button id="change" class="text">Choose a part</button><button id="finish">Try again</button></div>
   <div id="pager"></div>
   <p id="label" aria-live="polite"></p>
   <p id="by"></p>

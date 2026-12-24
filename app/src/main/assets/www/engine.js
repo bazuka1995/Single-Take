@@ -51,14 +51,15 @@ const ranks = a => { const s = [...a].sort((x, y) => x - y); return a.map(v => s
 
 // ---------- Opening ----------
 
-export async function open(blob) {
+/** `part` is the only stretch to use, `{ from, to }` in seconds on the video's own clock. One that isn't in the video, or hardly, is ignored. */
+export async function open(blob, part = null) {
   const input = new MB.Input({ source: new MB.BlobSource(blob), formats: MB.ALL_FORMATS });
   const video = await input.getPrimaryVideoTrack();
   if (!video) throw new Error('That file has no video in it.');
   if (!(await video.canDecode())) throw new Error("This phone can't decode that video's format.");
   const audio = await input.getPrimaryAudioTrack().catch(() => null);
-  const start = await video.getFirstTimestamp();
-  const end = await video.computeDuration();
+  let start = await video.getFirstTimestamp(), end = await video.computeDuration();
+  if (part && Math.min(end, part.to) - Math.max(start, part.from) >= 0.8) { start = Math.max(start, part.from); end = Math.min(end, part.to); }
   const stats = await video.computePacketStats(120);
   return {
     input, video, start, end, duration: end - start,
@@ -423,7 +424,7 @@ function crisp(cv, box) {
 async function refine(src, f, step, keep = false) {
   const sink = sinkFor(src, 640), r = Math.min(step * 0.6, 0.12), near = [], sub = subjectOf(f), box = sub && sub.kind !== 'action' ? sub : null;
   for await (const g of sink.canvases(Math.max(src.start, f.t - r), Math.min(src.end, f.t + r + 0.001))) {
-    const at = performance.now(); near.push({ t: g.timestamp, canvas: g.canvas, s: crisp(g.canvas, box) * (1 - 0.05 * Math.abs(g.timestamp - f.t) / r) }); spend('measuring', at);
+    const at = performance.now(); const t = Math.max(g.timestamp, src.start); near.push({ t, canvas: g.canvas, s: crisp(g.canvas, box) * (1 - 0.05 * Math.abs(t - f.t) / r) }); spend('measuring', at);
   }
   if (!near.length) return f;
   // The frame that was on screen at f.t is the last one that started before it.
@@ -801,9 +802,10 @@ export function wideShare(seen, W, H, faces = 0) {
   const legs = faces ? [] : seen.filter(o => o.label === 'person' && o.score < 0.6 && o.y > 0.5 && low(o) > 0.95 && o.w > 0.05), share = Math.min(usual, ...legs.map(o => o.y - 0.01));
   return share < 0.65 ? 0 : share;
 }
-/** Opens it. `shift` plus a time in it is the same moment in the main video. Gives null if it can't be used: the take does without. */
-async function openWide(wide) {
-  try { const w = await open(await wide.get()), shift = wide.shift || 0; return { ...w, at: t => t - shift, has: (a, b) => a - shift >= w.start && b - shift < w.end }; }
+/** Opens it. `shift` plus a time in it is the same moment in the main video, so the same `part` is used. Gives null if it can't be used: the take does without. */
+async function openWide(wide, part) {
+  const shift = wide.shift || 0;
+  try { const w = await open(await wide.get(), part && { from: part.from - shift, to: part.to - shift }); return { ...w, at: t => t - shift, has: (a, b) => a - shift >= w.start && b - shift < w.end }; }
   catch (e) { console.warn('No wide video', e); return null; }
 }
 /** The same moments as the best shots, seen wide. The first `most` that are any good and don't look alike. */
@@ -853,12 +855,12 @@ export function applyVerdict(shots, v) {
  * Makes everything. `emit` gets each finished item: {kind, title, type, blob, best?}. One that fails is skipped, so a
  * phone that can't make one sort of clip still gives the rest. `light` makes smaller photos and clips, for a video that was
  * too much for the phone the first time. `skip` lists kinds not to make. `wide` is the wide-angle video filmed at the same time, if
- * there is one: { get, shift }, where `get` gives its blob.
+ * there is one: { get, shift }, where `get` gives its blob. `part` is the stretch to use, as in `open`.
  */
-export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, wide = null, taken = null, progress = () => {} }) {
+export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, wide = null, part = null, taken = null, progress = () => {} }) {
   await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
   const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
-  const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
+  const src = await open(blob, part), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
   at = spend('opening', at);
   progress(0.02, src.duration > 120 ? 'Watching your video. It’s a long one, so this takes a while' : 'Watching your video');
@@ -873,7 +875,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
 
   // 13 frames of the reverse take no more memory than a 2 s boomerang does. Without one, or with a shorter one, it holds fewer.
   const most = calm || skip.includes('boomerang') || src.duration < 2 ? 10 : 13;
-  const W = wide && !light && !skip.includes('wide') ? await openWide(wide) : null;
+  const W = wide && !light && !skip.includes('wide') ? await openWide(wide, part) : null;
   // A full-size 4K picture is 33 MB, so each is kept as a JPEG and only one is opened at a time.
   let shots = [], title = '', judged = false; const full = new MB.VideoSampleSink(src.video), size = light ? fitSize(src, 1920) : { w: src.width, h: src.height };
   const opened = async (s, use) => { const at = performance.now(), img = await createImageBitmap(s.blob); spend('opening photos', at); try { return await use(img); } finally { img.close(); } };

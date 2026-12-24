@@ -167,3 +167,10 @@ for k in 'filming: [0-9]* frames at' 'before: [0-9]* frames at' 'files .* us apa
 # Making the first of these waited while the camera was open, and has to have gone on since.
 for i in $(seq 1 60); do N=$(adb shell run-as $P sh -c '"cat files/takes/*/take.json"' 2>/dev/null | grep -o '"done":true' | wc -l); [ "$N" -ge 2 ] && break; sleep 10; done
 echo "Takes finished: $N"; adb shell run-as $P cat files/report.txt | grep 'take ' | cut -c1-500; [ "$N" -ge 2 ] || { echo "Missing: a take that goes on after filming"; exit 1; }
+
+# One video shared from the gallery opens the trim screen. Only shown and told, as it's new: nothing here can fail the build.
+adb shell am force-stop $P; adb shell run-as $P rm -rf files/camera
+V=$(adb shell content query --uri content://media/external/video/media --projection _id:_display_name | grep _original.mp4 | head -1 | grep -oE '_id=[0-9]+' | cut -d= -f2)
+[ -n "$V" ] && { adb shell am start -W -n $P/.MainActivity -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM content://media/external/video/media/$V; sleep 25; shot 8d-trim
+  tap "Use this part" && echo "Trim screen: shown" || echo "Trim screen: NOT shown"; sleep 5; shot 8e-used; }
+echo "Tried trimming video $V"

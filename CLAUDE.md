@@ -33,6 +33,7 @@ Not tested anywhere, so suspect these first:
   Order: `open` → `analyse` (up to 90 frames) → `score` → `pickBest` → `refine` → Nano's verdict → photos → clips.
 - `detect.js`: finds people, animals and things. `tools/convert_finder.py` made its model.
 - `between.js`: makes the in-between frames of slow motion, on the GPU.
+- `trim.js`: the screen for picking a part of the video. `trim`, `mayMake` and `add` in `app.js` decide when it's shown.
 - `music.js`: composes the highlight music. `highlights` cuts to its beat.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
@@ -106,7 +107,14 @@ Not tested anywhere, so suspect these first:
   only runs when good frames are scarce, not when they're alike: it used to add blinks to a steady smile.
 - **Highlights are still skipped wrongly** for soft waves, swaying leaves, someone tiny whom the finder misses, something
   small moving while the camera sweeps, or someone small and still in view for under a tenth of the video (1 to 3 s). The setting is the way round it.
-- **Very long videos are asked about first** (`longOk`): over 3 minutes or 700 MB. The limits are a guess. "Not now" keeps the video.
+- **Very long videos are asked about first** (`longOk`): over 3 minutes or 700 MB. The limits are a guess, and go by the part that's chosen: opening the
+  whole file is what the trim screen has just done. "Not now" keeps the video.
+- **Trimming cuts nothing**: `part: {from, to}` in `take.json` is in seconds on the video's own clock, which is also the page's `currentTime`, even if it
+  doesn't start at 0. `open` narrows `start` and `end` to it, so everything must read those. The wide video gets the same part less `shift`. *Keep this frame* has the whole video.
+- **Only one video chosen or shared by itself is trimmed first** (`one`, from `importVideo`; it's never in `take.json`). With nobody there, or a take being
+  made (both need the video hardware), all of it is used and a message says so. Anything that shows another screen ends the trimming with `leaveTrim(null)`, and the take stays, not finished.
+- **`letGo` stops the notification while a question is open**, but not when it goes straight on: `Work.stop` followed at once by `Work.start` leaves no service.
+- **The trim handles are real sliders** for a keyboard and TalkBack, but `trim.js` moves them for a finger: the browser's own jump to where the finger lands.
 - **`WEBGL_USE_SHAPES_UNIFORMS` must stay off**: with it, Human's models shared shaders and `centernet` saw one "dining table" or "zebra"
   over the whole picture for a whole run. That, not a weak model, is why pets were never found up to v0.1.27.
 - **`detect.js` runs NanoDet-Plus on Human's own TensorFlow.js.** 0.45 counts as found. It mixes up cat, dog and bird, so never put its
@@ -173,6 +181,8 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_home.py [out]                       # ticking takes and deleting them
     python3 tools/test_space.py [out]                      # Free up space, with a pretend gallery
     python3 tools/test_between.py [out]                    # the made slow motion frames, on drawn pictures
+    python3 tools/test_trim.py video.mp4 [out]             # the trim screen, with pretend making
+    python3 tools/test_part.py video.mp4 out/part          # a real take of only a part: nothing from outside it (needs ffmpeg)
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
     node tools/test_slow.mjs; node tools/test_pick.mjs; node tools/test_reverse.mjs  # quick checks of the rules, also run on every build
 
