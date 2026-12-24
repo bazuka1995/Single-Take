@@ -82,6 +82,11 @@ with sync_playwright() as p:
     pg.evaluate('_save()'); wait(); pg.locator('#free').tap(); wait(); check('until it’s done',asked(),True); answer('no')
     start("take('slow')",tap=False); pg.locator('#optsDone').tap(); pg.locator('.take').first.tap(); wait(); pg.locator('#film .cell').nth(1).tap(); wait(900); pg.evaluate("document.querySelectorAll('.page')[1].append(document.createElement('video'))"); pg.locator('#grab').tap(); pg.evaluate('goBack()'); pg.locator('#gear').tap(); pg.locator('#free').tap(); wait(); check('so is one a frame is being kept from',[asked(),pg.evaluate('_asks')],[False,0])
     start("take('a');take('b')"); pg.evaluate("fromApp('open',{id:'a'})"); wait(); answer('yes'); check('so is one opened from a notification while it asks',[files('a'),files('b')],[WHOLE,LEFT])
+    start("take('a');take('b')"); pg.evaluate('_wait=700'); answer('yes'); pg.locator('#optsDone').tap(); wait(700)
+    pg.locator('.take[data-id=a]').tap(); wait(); check('one opened while others are still going is up to date',[files('b'),pg.locator('#film .cell').count()],[WHOLE,1])
+    pg.locator('#save').tap(); wait(); pg.evaluate('_save()'); wait(900); check('and saving from it doesn’t list the original again',[files('a'),len(meta('a')['items']),files('b')],[LEFT,1,LEFT])
+    start("take('a')",tap=False); pg.locator('#optsDone').tap(); pg.locator('.take').first.tap(); wait(); pg.locator('#save').tap(); wait(); pg.evaluate("window._first=_save;_save=null;goBack()"); pg.locator('.take').first.tap(); wait(); pg.locator('#save').tap(); wait()
+    check('a take being saved isn’t saved a second time',[pg.evaluate('!_save'),pg.locator('#toast').inner_text()],[True,'Still saving to your gallery']); pg.evaluate('_first()'); wait(); check('until the first is done',[i.get('saved') for i in meta('a')['items']],[True,True])
     start("take('a');_wait=600"); pg.locator('#free').tap(); pg.evaluate('goBack()'); wait(900); check('settings closed while it looks: nothing is asked',[asked(),files('a')],[False,WHOLE])
 
     for w,h in ((412,892),(882,832),(892,412)):

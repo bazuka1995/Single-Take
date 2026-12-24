@@ -89,7 +89,8 @@ function drawHome() {
     b.querySelector('small').textContent = (t.done === false ? 'Not finished' : `${t.items.length} item${t.items.length === 1 ? '' : 's'}`) + (t.title ? ' · ' + when(t.created) : '');
     b.dataset.id = t.id;
     hold(b, () => { if (screen !== 'home') return; App.buzz(); toggle(t.id); });
-    b.onclick = () => ticked ? toggle(t.id) : openTake(t); return b;
+    // Read again, as Free up space may have changed it since this was drawn.
+    b.onclick = () => ticked ? toggle(t.id) : openTake(list().find(x => x.id === t.id) || t); return b;
   }));
   // Drawn again while choosing: what's ticked stays ticked, unless it's gone.
   tick(ticked && takes.length ? takes.map(t => t.id).filter(id => ticked.has(id)) : null);
@@ -489,6 +490,8 @@ $('edit').onclick = () => { quiet(); App.edit(open.t.id, (picked || [open.t.item
 /** Takes whose items are being copied to the gallery, so they can't be deleted halfway. */
 const saving = new Set();
 async function save(items) {
+  // Or the first to end would make the take look idle.
+  if (saving.has(open.t.id)) return toast('Still saving to your gallery');
   const b = [$('save'), $('saveAll')], { t } = open; b.forEach(x => x.disabled = true); saving.add(t.id);
   const names = (await ask('save', t.id, items.map(i => i.name).join(','), String(t.taken || t.created))).split(','); b.forEach(x => x.disabled = false); saving.delete(t.id);
   const done = items.filter(i => names.includes(i.name)), n = done.length; done.forEach(i => { i.saved = true; });

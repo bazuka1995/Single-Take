@@ -83,7 +83,7 @@ Not tested anywhere, so suspect these first:
 - **Free up space trusts only the gallery itself** (`freeSpace` in `app.js`, `Takes.inGallery`), never `saved` in `take.json`, as the copy may have been
   deleted since: our own row in DCIM/Single Take, same size, and it opens. Asked again just before each take. The content isn't compared. An original only goes
   if its wide video can go too, or that would stay with nothing to show or delete it; the wide one can go alone. `idle` leaves out takes in use:
-  anything holding a take's list may write the original back. `tools/test_space.py` covers the page's side.
+  anything holding a take's list may write the original back. That's also why a take is read again when tapped, and saved once at a time. `tools/test_space.py` covers the page's side.
 - **Highlights are skipped when nothing happens** (`isCalm`): no face, person or pet, and nothing moving by itself, for a second in
   all. `ownMove` takes out the camera's own movement first. Finders can call a whole floor a zebra, hence `isAlive`.
   Movement only counts if it's more than the camera's own sweep explains (`isMoving`): walking around a room
