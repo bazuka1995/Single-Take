@@ -262,7 +262,8 @@ export async function analyse(src, tick = () => {}) {
   if (!frames.length) throw new Error("Couldn't read any frames from that video.");
   if (frames[1]) frames[0].move = frames[1].move;
   // How often something had moved by then, so two frames can tell whether anything did between them.
-  let moves = 0; for (const f of frames) f.moves = moves += isMoving(f) ? 1 : 0;
+  // Not during a swing of the camera, when even a still room seems to move.
+  let moves = 0; for (const f of frames) f.moves = moves += isMoving(f) && f.move.amount < 0.09 ? 1 : 0;
   score(frames);
   const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(isMoving)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)${ai && !finder.ready() ? ', older finder' : ''}`;
   console.log(quiet);
