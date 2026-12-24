@@ -14,11 +14,11 @@ report() {
   exit $code
 }
 trap report EXIT
+adb shell settings put global hide_error_dialogs 1 # Slow emulators show "Pixel Launcher isn't responding" over the app.
 adb install -r out/debug.apk || exit 1
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS
 adb shell cmd package query-activities --brief -a android.intent.action.SEND_MULTIPLE -t 'video/*' | grep -q $P || { echo "Missing: sharing several videos"; exit 1; }
 adb logcat -c
-adb shell settings put global hide_error_dialogs 1 # Slow emulators show "Pixel Launcher isn't responding" over the app.
 adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
 
 tap() { # Taps a button by its text.
@@ -31,6 +31,15 @@ tap() { # Taps a button by its text.
   echo "tap $1: $at"; [ -n "$at" ] && adb shell input tap $at
 }
 
+# Another app that isn't responding, just after a slow start, covers ours with a message. If it's ours, that's a real problem.
+uncover() {
+  local n; for n in 1 2 3 4 5; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
+    grep -q "Single Take isn.\{0,6\}t responding" ui.xml && { echo "Missing: Single Take isn't responding"; exit 1; }
+    grep -q "t responding" ui.xml || return 0
+    grep -oE "text=\"[^\"]*t responding" ui.xml; tap Wait; sleep 5
+  done
+}
 adb shell pm grant $P android.permission.CAMERA; adb shell pm grant $P android.permission.RECORD_AUDIO
 top() { adb shell dumpsys activity activities | grep -m1 topResumedActivity; }
 # Waits for a screen to be on top, or with "not" for any other than ours, and says which it is.
@@ -38,12 +47,12 @@ await() { local n t; for n in $(seq 1 15); do t=$(top); echo "$t" | grep -q "$P/
 # Record: held and swiped up it opens the phone's camera, tapped it opens ours, where a button opens the phone's too.
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
 # Just after a start uiautomator sees nothing of the page, so this goes by place: right of the middle, near the bottom.
-read W H < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x " "); X=$((W * 71 / 100)); Y=$((H * 928 / 1000)); echo "Record is at $X $Y"; shot 6-home
+read W H < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x " "); X=$((W * 71 / 100)); Y=$((H * 928 / 1000)); echo "Record is at $X $Y"; uncover; shot 6-home
 adb shell input tap $X $Y
 await LensActivity || { echo "Missing: our camera after a tap on Record"; exit 1; }
 sleep 6; shot 6a-ours; tap "Phone camera" || { echo "Missing: the phone camera button"; exit 1; }
 await "" not || { echo "Missing: the phone's camera after its button"; exit 1; }
-sleep 4; shot 6b-phone; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
+sleep 4; shot 6b-phone; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10; uncover
 # Held and let go, the button for the phone's camera stays, right above.
 adb shell input swipe $X $Y $X $Y 1200; sleep 1; shot 6c-stays; adb logcat -d -s SingleTakeWeb | grep "Record:"
 adb logcat -d -s SingleTakeWeb | grep -q "Record: held" || { echo "Missing: holding Record"; exit 1; }
