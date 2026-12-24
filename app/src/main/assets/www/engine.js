@@ -676,7 +676,7 @@ export function slowPlan(times, a, b) {
   return { T, fps, plan };
 }
 /** The most seconds to spend on frames in between, for a phone whose GPU is slow. */
-export const patience = { seconds: 45 };
+export const patience = { seconds: 20 };
 /** Whether the frames in between take too long, from the seconds each took so far. The first also gets the GPU ready, so it doesn't count. */
 export function tooLong(took, left, most) {
   const used = took.slice(1).reduce((a, s) => a + s, 0);

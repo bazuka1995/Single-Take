@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.41)
+## State (24 Dec 2026, release v0.1.42)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -16,6 +16,7 @@ Not tested anywhere, so suspect these first:
   tried with a pretend crash
 - how HDR video looks
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
+- the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
 - the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
 - H.264 encoding on a phone. The emulator only manages the Main profile (`clips use avc1.4d0028` in the log); a phone should
   do High, and logs nothing then.
@@ -132,7 +133,7 @@ Not tested anywhere, so suspect these first:
   With every second frame taken out of 11 videos and made again: 35 dB on average against 26 for the nearest real frame and 28 for a blend, 29, 18 and 21 where
   most moved. A juggled ball at 12 fps mostly fails and falls back.
 - **`between.js` has its own WebGL2 context**, closed after the clip. Without WebGL2, or if anything fails, slow motion is as before. It also stops as
-  soon as it looks like taking over 45 s (`patience`, `tooLong`), a guess: 3 to 5 s a frame without a GPU, not yet timed on a phone. The report's `in-between frames` says.
+  soon as it looks like taking over 20 s (`patience`, `tooLong`), a guess: 3 to 5 s a frame without a GPU, not yet timed on a phone. The report's `in-between frames` says.
 - **Dismissing a question never deletes anything**: `confirm` gives null then, and only a tapped button counts.
 - **`seconds:` in the report**: "decoding" is waiting for frames, with the shrinking of each; "drawing" is what's left of making a clip's frames, though
   the GPU may only do it later, as part of "encoding"; "encoding" is waiting for the encoder. Other work overlaps, so a wait isn't all the time a chip was busy.
