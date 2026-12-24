@@ -105,6 +105,19 @@ MADE=$(python3 -c 'import json; print(len(json.load(open("tryout/take.json"))["i
 # The recording from the closed take is in the gallery too, hence more than were made.
 [ "$MADE" -ge 10 ] && [ "$SAVED" -gt "$MADE" ] || { echo "Missing: $MADE made, $SAVED saved to the gallery"; exit 1; }
 
+# Freeing up space removes the app's copy of the recording, which the gallery has, and nothing else.
+own() { adb shell run-as $P ls files/takes/$ID | tr -d '\r'; }
+OWN=$(own | wc -l); own | grep -q '^original.mp4$' || { echo "Missing: the recording before freeing up space"; exit 1; }
+adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; sleep 12; uncover
+tap Settings || { echo "Missing: the settings button"; exit 1; }
+sleep 2; for n in 1 2 3; do adb shell input swipe $((W / 2)) $((H * 7 / 10)) $((W / 2)) $((H * 3 / 10)) 300; sleep 1; done
+tap "Free up space" || { echo "Missing: freeing up space"; exit 1; }
+sleep 4; shot 5a-free; tap "Free up" || { echo "Missing: the question before freeing up space"; exit 1; }
+sleep 4; shot 5b-freed; own | grep -q '^original.mp4$' && { echo "Missing: the space, as the recording is still here"; exit 1; }
+# Its small picture goes with it.
+[ "$(own | wc -l)" -eq $((OWN - 2)) ] && [ "$(gallery)" -eq "$SAVED" ] || { echo "Missing: more than the recording ($OWN files, then $(own | wc -l); gallery $SAVED, then $(gallery))"; exit 1; }
+adb shell am force-stop $P
+
 # Waits for both videos to be copied to the gallery, which is slow here while a take is being made too.
 both() { local n; for n in $(seq 1 12); do [ "$(gallery)" -eq $((BEFORE + 2)) ] && { echo "Both in the gallery, look $n"; return 0; }; sleep 5; done; return 1; }
 

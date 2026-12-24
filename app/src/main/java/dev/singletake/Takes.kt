@@ -1,5 +1,6 @@
 package dev.singletake
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -7,6 +8,7 @@ import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.media.ThumbnailUtils
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
@@ -136,6 +138,29 @@ class Takes(private val context: Context) {
         } catch (e: Throwable) {
             resolver.delete(uri, null, null); throw e
         }
+    }
+
+    /**
+     * The size of this video if a copy that [saveToGallery] made is in the gallery now, as big and possible to open, or null.
+     * Without permission to see other apps' videos, Android only lists our own.
+     */
+    fun inGallery(id: String, name: String): Long? {
+        val size = file(id, name).length()
+        if (size == 0L) return null
+        // Saved twice, the second is called "name (1).mp4".
+        val ours = Regex(Regex.escape("SingleTake_${id.drop(1)}_${name.substringBeforeLast('.')}") + "( \\(\\d+\\))?" + Regex.escape("." + name.substringAfterLast('.')))
+        val videos = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val which = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.IS_PENDING}=0" +
+            if (Build.VERSION.SDK_INT >= 30) " AND ${MediaStore.MediaColumns.IS_TRASHED}=0" else ""
+        context.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME), which, arrayOf(Environment.DIRECTORY_DCIM + "/Single Take/"), null)?.use { row ->
+            while (row.moveToNext()) {
+                if (!ours.matches(row.getString(1).orEmpty())) continue
+                // The gallery's list can be behind, so the size comes from the file itself.
+                val there = runCatching { context.contentResolver.openFileDescriptor(ContentUris.withAppendedId(videos, row.getLong(0)), "r")?.use { it.statSize } }.getOrNull()
+                if (there == size) return size
+            }
+        }
+        return null
     }
 
     private fun stamp(photo: File, taken: Long) {

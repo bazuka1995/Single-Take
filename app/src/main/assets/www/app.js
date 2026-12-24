@@ -149,7 +149,7 @@ function drawLengths() {
   $('lengths').replaceChildren(...[15, 30].map(s => { const b = el('button', '', s + ' seconds'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', App.length() === s); b.onclick = () => { App.setLength(s); drawLengths(); }; return b; }));
 }
 $('report').onclick = () => App.shareReport();
-$('gear').onclick = () => { drawLengths(); $('opts').showModal(); }; $('optsDone').onclick = () => $('opts').close();
+$('gear').onclick = () => { drawLengths(); if (!freeing) $('freed').textContent = ''; $('opts').showModal(); }; $('optsDone').onclick = () => $('opts').close();
 $('now').onclick = () => show('work');
 
 let nano = 'none';
@@ -399,26 +399,89 @@ async function removeItems(items) {
   const wide = (all || original) && t.wide, lost = wide && !wide.saved;
   if (!await confirm(only || lost ? `Delete these? ${gone(only, lost)}` : items.length === 1 ? 'Delete this item? A copy in your gallery stays there.' : `Delete these ${items.length} items? Copies in your gallery stay there.`, 'Keep', 'Delete')) return;
   if (all) { App.remove(t.id); return show('home'); }
-  const at = open.i, left = t.items.filter(i => !items.includes(i)), used = new Set(left.map(i => i.thumb));
-  // The list first, so a failure can't leave items with no files.
-  if (!App.writeMeta(t.id, JSON.stringify({ ...t, items: left, wide: wide ? undefined : t.wide }))) return toast('That didn’t work. Your phone may be low on space.');
-  App.removeFiles(t.id, items.flatMap(i => [i.name, used.has(i.thumb) ? null : i.thumb]).concat(wide ? wide.name : []).filter(Boolean).join(',')); t.items = left; if (wide) delete t.wide;
-  openTake(t, Math.min(at, left.length - 1));
+  const at = open.i;
+  if (!takeOut(t, items, wide)) return toast('That didn’t work. Your phone may be low on space.');
+  openTake(t, Math.min(at, t.items.length - 1));
 }
+/** Takes items out of a take, and its wide-angle video if given. False if that couldn't be written down, and then nothing is gone. */
+function takeOut(t, items, wide) {
+  const left = t.items.filter(i => !items.includes(i)), used = new Set(left.map(i => i.thumb));
+  // The list first, so a failure can't leave items with no files.
+  if (!App.writeMeta(t.id, JSON.stringify({ ...t, items: left, wide: wide ? undefined : t.wide }))) return false;
+  App.removeFiles(t.id, items.flatMap(i => [i.name, used.has(i.thumb) ? null : i.thumb]).concat(wide ? wide.name : []).filter(Boolean).join(',')); t.items = left; if (wide) delete t.wide;
+  return true;
+}
+
+// ---------- Freeing up space ----------
+let freeing = false;
+/** Whether nothing else is using this take, or holds a copy of its list that it may write back. */
+const idle = t => t.done !== false && t.id !== job?.id && !queue.some(q => q.id === t.id) && !saving.has(t.id) && keeping !== t.id && open?.t.id !== t.id;
+const originalOf = t => t.items.find(i => i.kind === 'original');
+/** What can go from a take, given the sizes of the videos that are in the gallery right now. The original only goes with its wide-angle video, which nothing could show or delete after it. */
+function spare(t, sizes) {
+  const { wide } = t, original = originalOf(t), w = !!wide && sizes[wide.name] > 0, o = !!original && t.items.length > 1 && sizes[original.name] > 0 && (!wide || w);
+  const names = [o && original.name, w && wide.name].filter(Boolean);
+  return { id: t.id, items: o ? [original] : [], wide: w ? wide : null, names, bytes: names.reduce((n, k) => n + sizes[k], 0) };
+}
+/** Why there's nothing to free. */
+function whyNone(takes) {
+  const all = takes.filter(t => originalOf(t) || t.wide), ready = all.filter(idle), lone = t => t.items.length < 2 && !t.wide, rest = ready.filter(t => !lone(t));
+  return 'Nothing to free up. ' + ([
+    rest.some(t => t.camera) && 'Some recordings here aren’t in the gallery’s Single Take folder, so these may be the only copies.',
+    rest.some(t => !t.camera) && 'The app can’t check the gallery for videos you chose or shared, so it keeps its copies.',
+    ready.some(lone) && 'A take with only its video left keeps it.',
+    all.length > ready.length && 'Takes that aren’t finished, or are in use, keep their videos.',
+  ].filter(Boolean).join(' ') || (takes.length ? 'No take here has its original video any more.' : 'There are no takes yet.'));
+}
+const some = n => n === 1 ? 'one take' : `${n} takes`;
+async function freeSpace() {
+  const say = t => { $('freed').textContent = t; $('freed').scrollIntoView({ block: 'nearest' }); };
+  say('Checking your gallery');
+  const plan = [];
+  for (const t of list().filter(idle)) {
+    const names = [originalOf(t)?.name, t.wide?.name].filter(Boolean);
+    if (!names.length) continue;
+    const s = spare(t, await ask('inGallery', t.id, names.join(',')));
+    if (s.names.length) plan.push(s);
+  }
+  if (!plan.length) return say(whyNone(list()));
+  while (answer) await new Promise(r => setTimeout(r, 300));
+  if (!$('opts').open) return say('');
+  const n = plan.length, lose = plan.filter(p => p.items.length).length, total = l => size(l.reduce((n, p) => n + p.bytes, 0));
+  const after = !lose ? 'Only wide-angle videos go.' : `${lose < n ? (lose === 1 ? 'One of them' : `${lose} of them`) : n === 1 ? 'That take' : 'Those takes'} can no longer show the original video or keep frames from it.`;
+  const yes = await confirm(`Free up ${total(plan)} from ${some(n)}? Photos and clips stay. ${after} The videos in your gallery will be the only copies.`, 'Not now', 'Free up');
+  if (!yes) return say('');
+  const done = []; let failed = false;
+  for (const p of plan) {
+    // The question may have been open for a while, so the gallery is asked again just before each one goes.
+    const sizes = await ask('inGallery', p.id, p.names.join(',')), t = list().find(t => t.id === p.id), s = t && idle(t) && spare(t, sizes);
+    if (!s || !s.names.length) continue;
+    if (!takeOut(t, s.items, s.wide)) { failed = true; break; }
+    done.push(s);
+  }
+  note(() => `freed ${total(done)} from ${done.length} of ${n} takes${failed ? ', then couldn’t write' : ''}`);
+  if (screen === 'home') drawHome();
+  const less = done.length < n || done.some(s => s.names.length < plan.find(p => p.id === s.id).names.length);
+  say((done.length ? `Freed ${total(done)} from ${some(done.length)}.` : 'Nothing was removed.')
+    + (failed ? ' Your phone may be too low on space to go on.' : less ? ' Some videos stayed, as they’re no longer in your gallery or are in use.' : ''));
+}
+$('free').onclick = async () => { if (freeing) return; freeing = true; try { await freeSpace(); } catch (e) { console.warn('free', e); $('freed').textContent = 'Something went wrong. Try again.'; } finally { freeing = false; } };
 
 // ---------- Keeping a frame ----------
 const step = by => { const v = playing(); if (v) { v.pause(); v.currentTime = Math.max(0, v.currentTime + by / 30); } };
 $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+/** The take a frame is being added to. */
+let keeping = '';
 $('grab').onclick = async () => {
   const v = playing(), { t } = open, at = open.i; if (!v) return;
-  v.pause(); $('grab').disabled = true;
+  v.pause(); $('grab').disabled = true; keeping = t.id;
   try {
     const time = v.currentTime, got = await grab(await (await fetch(url(t.id, t.items[at].name))).blob(), time), base = `keep-${Date.now()}`;
     await write(t.id, base + '.jpg', got.blob); await write(t.id, base + '-t.jpg', got.thumb);
     t.items.splice(at, 0, { name: base + '.jpg', thumb: base + '-t.jpg', kind: 'kept', title: 'Your pick', type: 'photo' }); writeMeta(t);
     if (open?.t === t) openTake(t, at); toast('Added to this take');
   } catch (e) { console.warn('grab', e); toast(e?.message === 'storage' ? 'Your phone is out of space.' : 'That frame couldn’t be kept.'); }
-  $('grab').disabled = false;
+  $('grab').disabled = false; keeping = '';
 };
 
 $('share').onclick = () => App.share(open.t.id, (picked || [open.t.items[open.i]]).map(i => i.name).join(','));

@@ -80,6 +80,10 @@ Not tested anywhere, so suspect these first:
 - **Two lenses film at about 28 instead of 30, and 53 instead of 60** on the Pixel; the cause isn't known. Sound and length are right.
   The report's "before" and "filming" lines are for finding out: rate, gaps, and how frames before a long gap differ.
 - **A take holds four copies of a two-lens recording** (two videos, each here and in the gallery), so the space check goes by length.
+- **Free up space trusts only the gallery itself** (`freeSpace` in `app.js`, `Takes.inGallery`), never `saved` in `take.json`, as the copy may have been
+  deleted since: our own row in DCIM/Single Take, same size, and it opens. Asked again just before each take. The content isn't compared. An original only goes
+  if its wide video can go too, or that would stay with nothing to show or delete it; the wide one can go alone. `idle` leaves out takes in use:
+  anything holding a take's list may write the original back. `tools/test_space.py` covers the page's side.
 - **Highlights are skipped when nothing happens** (`isCalm`): no face, person or pet, and nothing moving by itself, for a second in
   all. `ownMove` takes out the camera's own movement first. Finders can call a whole floor a zebra, hence `isAlive`.
   Movement only counts if it's more than the camera's own sweep explains (`isMoving`): walking around a room
@@ -146,6 +150,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
     python3 tools/test_button.py [out]                     # the Record button: tap, hold, swipe
     python3 tools/test_home.py [out]                       # ticking takes and deleting them
+    python3 tools/test_space.py [out]                      # Free up space, with a pretend gallery
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
     node tools/test_slow.mjs; node tools/test_pick.mjs     # quick checks of the rules, also run on every build
 

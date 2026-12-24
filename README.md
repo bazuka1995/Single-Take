@@ -25,6 +25,8 @@ The button at the top of the home screen opens the settings: what to make, music
 
 Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
 
+**Free up space** in the settings removes the app's own copies of recordings that are still in the gallery. It checks first, and asks. Photos and clips stay, but those takes can no longer show the original or keep frames from it. Videos you chose or shared in stay, unless you saved them to the gallery from here.
+
 You can leave the app or lock the phone while it works: a notification shows how far it is, and tells you when it's ready. Gemini Nano only works with the app on screen, so it makes its choice when you come back. Swiping the app away stops it. If that happens, the take is marked *Not finished*: open it and tap *Try again*.
 
 ## Gemini Nano

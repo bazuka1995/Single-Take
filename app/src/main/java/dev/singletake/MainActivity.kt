@@ -393,6 +393,14 @@ class MainActivity : ComponentActivity() {
                 reply(call, names.split(',').filter { n -> runCatching { takes.saveToGallery(id, n, taken.toLong()) }.onFailure { Log.w("SingleTake", "save", it) }.isSuccess }.joinToString(","))
             }
         }
+        /** Replies with the size of each of these videos that has a copy in the gallery right now. */
+        @JavascriptInterface fun inGallery(call: String, id: String, names: String) {
+            scope.launch(Dispatchers.IO) {
+                val sizes = JSONObject()
+                for (n in names.split(',')) runCatching { takes.inGallery(id, n) }.onFailure { Log.w("SingleTake", "gallery", it) }.getOrNull()?.let { sizes.put(n, it) }
+                reply(call, sizes)
+            }
+        }
         /** The take being made, or "" when there's nothing left to do. The screen stays on meanwhile. */
         @JavascriptInterface fun working(id: String) = runOnUiThread {
             working = id; if (id != "") handed = false
