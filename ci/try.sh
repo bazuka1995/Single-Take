@@ -5,7 +5,10 @@ shot() { adb exec-out screencap -p > "tryout/$1.png"; }
 # However it ends, show what was on the screen.
 report() {
   local code=$?
-  [ $code -ne 0 ] && { shot 9-failed; echo "On screen: $(adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | head -40 | tr '\n' ' ')"; adb shell dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp' | head -3; adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime:E | grep -v Canvas2D | tail -40; }
+  [ $code -ne 0 ] && { shot 9-failed; echo "On screen: $(adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | head -40 | tr '\n' ' ')"; echo "Why the app last stopped:"; adb shell dumpsys activity exit-info $P | grep -E 'timestamp|reason|subreason|importance|description|pss' | head -24
+    adb logcat -d -b crash | tail -60; adb logcat -d -b events | grep -E "am_(crash|anr|kill|proc_died|low_memory|wtf).*$P|killinfo" | tail -20; adb logcat -d | grep -E 'lowmemorykiller|lmkd|F libc|Fatal signal|ANR in|has died|cameraserver' | tail -30
+    adb shell cat /proc/meminfo | head -5
+    adb shell dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp' | head -3; adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime:E | grep -v Canvas2D | tail -40; }
   for f in tryout/*.png; do n=$(basename "$f" .png); ffmpeg -v error -y -i "$f" -vf scale=360:-2 -q:v 6 "tryout/$n.jpg" && echo "SHOT $n $(base64 -w0 "tryout/$n.jpg")"; done
   exit $code
 }
@@ -79,7 +82,7 @@ for f in $(cd tryout/dcim; ls -t SingleTake_*_wide.mp4 | head -1); do
   for g in "$f" "${f/_wide/_original}"; do
     ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,start_time,duration:stream_side_data=rotation -of csv=p=0 "tryout/dcim/$g" || exit 1
     D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "tryout/dcim/$g"); python3 -c "import sys; sys.exit(not 2 < $D < 13)" || { echo "Missing: a stop when the button was tapped ($D s)"; exit 1; }
-    ffmpeg -v error -i "tryout/dcim/$g" -f null - || { echo "Missing: a whole $g"; exit 1; }
+    ffmpeg -v error -i "tryout/dcim/$g" -fps_mode passthrough -f null - || { echo "Missing: a whole $g"; exit 1; }
   done
 done
 # Leaving part way must keep both recordings too: by going back, then by opening the app from outside.
