@@ -101,6 +101,8 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 - The debug build allows `chrome://inspect` and `run-as`.
 
 ## Building and releasing
+- The emulator has 6 GB of memory. With 4 GB the page ran out while making the second take in a row; it isn't a leak (three
+  takes in desktop Chrome each peaked at about 800 MB and went back down). A phone that small would offer Try again.
 - Running the workflow by hand on another branch builds and tests it without publishing.
 - Every push to `main` builds, runs `ci/try.sh` on an emulator (about 10 to 20 minutes) and **publishes a release** if it
   passes. Put `[skip ci]` in the commit message for changes to notes only.
