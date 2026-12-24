@@ -2,6 +2,7 @@
 import * as MB from './lib/mediabunny.min.mjs';
 import { Human } from './lib/human.esm.js';
 import * as finder from './detect.js';
+import { between } from './between.js';
 import { compose, styleFor, beatOf } from './music.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -615,7 +616,7 @@ async function fastForward(src, A, longest) {
 
 /**
  * Works out slow motion from when the frames near the action were really taken, since phones change frame rate with the
- * light. Each output frame is a real one, `i`. `mix` marks the halfway points of a slow part that has too few frames.
+ * light. Each output frame is a real one, `i`. Where a slow part has too few frames, `mix` is how far on it is to the next.
  */
 export function slowPlan(times, a, b) {
   const T = [...times].sort((x, y) => x - y), gaps = T.slice(1).map((t, i) => t - T[i]).filter(g => g > 0), rate = 1 / (median(gaps) || 1 / 30);
@@ -627,13 +628,18 @@ export function slowPlan(times, a, b) {
     // gap where the camera dropped some would hold it there for ever.
     if (part > 0.75) t = T[++i]; else if (part < 0.25 && plan.at(-1)?.i !== i) t = T[i];
     const isSlow = t >= a && t < b;
-    plan.push({ i, mix: isSlow && part >= 0.25 && part <= 0.75 && gap > 1 / 45 });
+    plan.push({ i, mix: isSlow && part >= 0.25 && part <= 0.75 && gap > 1 / 45 && part });
     if (plan.length > 5000) throw new Error('Slow motion never ends');
     t += (isSlow ? slow : 1) / fps;
   }
   return { T, fps, plan };
 }
-/** Normal speed, slowing down for the peak. Blends only when little has moved, since blending fast movement shows it twice. */
+/** The most seconds to spend on frames in between, for a phone whose GPU is slow. */
+export const patience = { seconds: 45 };
+/**
+ * Normal speed, slowing down for the peak. The frames a slow part lacks are made (between.js). Where that can't be done it
+ * blends if little has moved, since blending fast movement shows it twice, and else shows the real frame a bit longer.
+ */
 async function slowMotion(src, A, longest) {
   const s = busiest(A.frames, Math.min(1.2, src.duration)), from = Math.max(src.start, s.a - 0.9), to = Math.min(src.end, s.b + 0.9), times = [];
   for await (const p of new MB.EncodedPacketSink(src.video).packets(undefined, undefined, { metadataOnly: true })) if (p.timestamp >= from && p.timestamp < to) times.push(p.timestamp);
@@ -641,16 +647,25 @@ async function slowMotion(src, A, longest) {
   const { T, fps, plan } = slowPlan(times, s.a, s.b), sink = sinkFor(src, longest, 3, true);
   return encode(sink.w, sink.h, fps, async function* (ctx) {
     const frames = sink.canvases(T[0], to), pull = async () => (await frames.next()).value;
-    let now = null, next = await pull();
+    let now = null, next = await pull(), maker = null, left = plan.filter(p => p.mix).length, made = 0, tried = 0;
+    const make = part => {
+      if (!maker) return null;
+      const at = performance.now(); let c = null;
+      // The first one also gets the GPU ready, so how long the rest will take goes by the second.
+      try { c = maker.make(now.canvas, now.timestamp, next.canvas, next.timestamp, part); if (++tried === 2 && (performance.now() - at) / 1000 * left > patience.seconds) throw new Error('too slow here'); }
+      catch (e) { console.warn('In-between frames stopped', e); c = null; maker.close(); maker = null; }
+      left--; if (c) made++; spend('in-between frames', at); return c;
+    };
     try {
+      if (left) try { maker = between(sink.w, sink.h); } catch (e) { console.warn('No in-between frames', e); }
       for (const { i, mix } of plan) {
         while (next && (!now || next.timestamp <= T[i] + 1e-4)) { now = next; next = await pull(); }
         if (!now) return;
-        ctx.drawImage(now.canvas, 0, 0);
-        if (mix && next && compare(measure(now.canvas), measure(next.canvas)).area < 0.004) { ctx.globalAlpha = 0.5; ctx.drawImage(next.canvas, 0, 0); ctx.globalAlpha = 1; }
+        const c = mix && next ? make(mix) : null; ctx.drawImage(c || now.canvas, 0, 0);
+        if (mix && next && !c && compare(measure(now.canvas), measure(next.canvas)).area < 0.004) { ctx.globalAlpha = 0.5; ctx.drawImage(next.canvas, 0, 0); ctx.globalAlpha = 1; }
         yield;
       }
-    } finally { await frames.return?.(); }
+    } finally { maker?.close(); if (tried) console.log(`${made} of ${plan.filter(p => p.mix).length} in-between frames made`); await frames.return?.(); }
   });
 }
 

@@ -31,6 +31,7 @@ Not tested anywhere, so suspect these first:
 - `app/src/main/assets/www/engine.js`: all the AI and media work. `makeTake` is the entry point; `emit` gets each item.
   Order: `open` → `analyse` (up to 90 frames) → `score` → `pickBest` → `refine` → Nano's verdict → photos → clips.
 - `detect.js`: finds people, animals and things. `tools/convert_finder.py` made its model.
+- `between.js`: makes the in-between frames of slow motion, on the GPU.
 - `music.js`: composes the highlight music. `highlights` cuts to its beat.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
@@ -115,8 +116,13 @@ Not tested anywhere, so suspect these first:
 - **Faces and pets count by how long they're in view**, so one stray face can't push every other frame out.
 - **`slowPlan` must always move on**: up to v0.1.11 a gap of a few dropped frames held it on one frame until the page ran out
   of memory, shown as "too much for your phone". `tools/test_slow.mjs` covers it. Suspect a loop before the phone's memory.
-- **Slow motion only shows real frames** at 50 fps and up. Below that it blends only when almost nothing moved. It goes by
+- **Slow motion only shows real frames** at 50 fps and up. Below that `between.js` makes the missing ones. It goes by
   each frame's own time (`slowPlan`), because phones change frame rate with the light.
+- **A made frame that would be torn isn't used**: too many squares of doubt and the real frame stays longer, as before (blended if almost nothing moved).
+  With every second frame taken out of 11 videos and made again: 35 dB on average against 26 for the nearest real frame and 28 for a blend, 29, 18 and 21 where
+  most moved. A juggled ball at 12 fps mostly fails and falls back.
+- **`between.js` has its own WebGL2 context**, closed after the clip. Without WebGL2, or if anything fails, slow motion is as before. It also stops if
+  it would take over 45 s (`patience`), a guess: 3 to 5 s a frame without a GPU, not yet timed on a phone. The report's `in-between frames` says.
 - **Dismissing a question never deletes anything**: `confirm` gives null then, and only a tapped button counts.
 - **Each job fails alone**: one clip that can't be made doesn't lose the rest.
 - **`Work.kt` only keeps the app alive.** The making happens in the page, which belongs to the activity, so swiping the app
@@ -132,7 +138,7 @@ Not tested anywhere, so suspect these first:
 ## Known limits
 - Closed in the moment between a recording reaching the gallery and its copy in `files/camera` being deleted, the app asks about that
   recording again although its take exists. Nothing is lost.
-- Slow motion of fast movement looks choppy on 30 fps video. Real frame interpolation would fix it; so does filming at 60.
+- Slow motion of something small and very fast (a kicked ball) can still be choppy on 30 fps video, or have a ragged edge. Filming at 60 fixes it.
 - Only the original has its full sound; highlights keep theirs, the other clips are silent.
 - Crops of things and animals have had little testing. Some wheels seen squarely from the side still count as faces.
 - Highlights can still show the owner's own feet when they're sharp, as they count as a person moving.
@@ -146,6 +152,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
     python3 tools/test_button.py [out]                     # the Record button: tap, hold, swipe
     python3 tools/test_home.py [out]                       # ticking takes and deleting them
+    python3 tools/test_between.py [out]                    # the made slow motion frames, on drawn pictures
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
     node tools/test_slow.mjs; node tools/test_pick.mjs     # quick checks of the rules, also run on every build
 
