@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.29)
+## State (24 Dec 2026, release v0.1.30)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -118,7 +118,7 @@ Not tested anywhere, so suspect these first:
 - Only the original has its full sound; highlights keep theirs, the other clips are silent.
 - Crops of things and animals have had little testing. Some wheels seen squarely from the side still count as faces.
 - Highlights can open on the owner's own feet, as they count as a person moving.
-- Making a take took 141-158 s on the Pixel for 10-13 s of 4K, and nobody knows on what. The report's `seconds:` says, from v0.1.29.
+- Making a take took 141-158 s on the Pixel for 10-13 s of 4K, and nobody knows on what. The report's `seconds:` says, from v0.1.30.
   "writing JPEGs", "saving", "Nano", "clip frames", "encoding" and "finishing clips" are also inside the job times. Our own JavaScript is about 1%.
 
 ## Testing

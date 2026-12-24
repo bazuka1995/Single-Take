@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../app/src/main/assets/www/engine.js', import.meta.url), 'utf8');
 const part = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); if (a < 0 || b < 0) throw new Error('engine.js changed: ' + from); return src.slice(a, b); };
-const { ownMove, compare, isCalm, alike, pickBest } = new Function('clamp', (part('const PETS', 'const isPet') + part('/** How much light and dark', '/**\n * Whether something that might be a face') + part('/** The share of the picture', 'function score') + part('/** A quarter of the size', '/** Sharpness at the size the canvas')).replace(/export /g, '') + ';return { ownMove, compare, isCalm, alike, pickBest }')((v, a = 0, b = 1) => Math.min(b, Math.max(a, v)));
+const { ownMove, compare, isCalm, alike, pickBest } = new Function('clamp', (part('const PETS', 'const isPet') + part('/** How much light and dark', 'const LOOK') + part('/** The share of the picture', 'function score') + part('/** A quarter of the size', '/** Sharpness at the size the canvas')).replace(/export /g, '') + ';return { ownMove, compare, isCalm, alike, pickBest }')((v, a = 0, b = 1) => Math.min(b, Math.max(a, v)));
 
 const W = 192, H = 108, at = (x, y) => 120 + 45 * Math.sin(x / 9) * Math.cos(y / 7) + 30 * Math.sin((x + 2 * y) / 23) + 12 * Math.sin(x / 2.3 + y / 3.1);
 /** A scene seen with the camera moved by dx, dy and turned a little, and a bright square at `box` that isn't part of it. */
