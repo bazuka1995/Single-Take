@@ -327,9 +327,10 @@ function quarter(m) {
 }
 /**
  * Whether two frames would make nearly the same photo. They're lined up first, so a hand that isn't still doesn't make them
- * different, and then compared in patches. A different look on someone's face always makes a different photo.
+ * different, and then compared in patches. A different look on someone's face always makes a different photo. `slack` is how many times
+ * as different they may be: two views through the wide lens have much more in common.
  */
-export function alike(a, b) {
+export function alike(a, b, slack = 1) {
   if (a.faces.length !== b.faces.length) return false;
   const avg = (f, k) => f.faces.reduce((s, x) => s + x[k], 0) / f.faces.length;
   if (a.faces.length && ['eyes', 'smile', 'facing'].some(k => Math.abs(avg(a, k) - avg(b, k)) > 0.3)) return false;
@@ -353,7 +354,7 @@ export function alike(a, b) {
     d = Math.abs(d) / P / P; sum += d; n++; if (d > most) most = d;
   }
   const k = Math.min(contrast(a.m), contrast(b.m));
-  return sum / n < 0.02 * k && most < 0.12 * k;
+  return sum / n < 0.02 * k * slack && most < 0.12 * k * slack;
 }
 
 /** Picks good moments that are apart in time and don't look alike. */
@@ -684,7 +685,10 @@ async function highlights(src, A, longest, shots, wantMusic, W) {
   // Times are rounded to whole frames so the sound stays with the picture.
   let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
   // How many frames of each moment come from the wide video. The cut comes on a beat.
-  for (const p of parts) p.wide = !W || p.shot || !W.has(p.a, p.b) ? 0 : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
+  for (const p of parts) {
+    const n = !W || p.shot ? 0 : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
+    p.wide = n && W.has(p.a, p.a + (n - 1) / fps) ? n : 0;
+  }
   const share = W && wideShare([], W.width, W.height), wideSink = W && sinkFor(W, longest / share, 3);
   const sink = sinkFor(src, longest, 3, true), sound = await soundOf(src, parts, total, wantMusic ? style : null).catch(e => { console.warn('sound', e); return null; });
   const old = canvas(sink.w, sink.h), oldCtx = old.getContext('2d');
@@ -715,13 +719,14 @@ async function highlights(src, A, longest, shots, wantMusic, W) {
 
 /**
  * How much of a wide picture to show, as a share of its height from the top. Held upright, the bottom quarter is mostly ground and the
- * legs of whoever is filming, and everything the normal lens sees is above it. It stays if someone is standing in it. Gives 0 if whoever
- * is filming takes up too much. `seen` is what the finder saw in it; it often takes such legs for a sofa, so a doubtful person counts.
+ * legs of whoever is filming, and everything the normal lens sees is above it. It stays if a person or pet reaches into it. Gives 0 if whoever
+ * is filming takes up too much. `seen` is what the finder saw in it. It often takes such legs for a sofa, and is never sure of them (0.47
+ * at most, against 0.8 for a real person), so doubtful people low in the picture are legs, and only sure ones are someone.
  */
 export function wideShare(seen, W, H, faces = 0) {
-  const usual = Math.min(1, W * 4 / 3 / H), people = seen.filter(o => o.label === 'person'), low = o => o.y + o.h;
-  if (people.some(o => o.score > 0.45 && o.y < 0.6 && o.h > 0.25 && low(o) > usual)) return 1;
-  const legs = faces ? [] : people.filter(o => o.y > 0.5 && low(o) > 0.95 && o.w > 0.05), share = Math.min(usual, ...legs.map(o => o.y - 0.01));
+  const usual = Math.min(1, W * 4 / 3 / H), low = o => o.y + o.h;
+  if (seen.some(o => isAlive(o) && o.score > (o.y < 0.5 ? 0.45 : 0.6) && o.y < usual && low(o) > usual)) return 1;
+  const legs = faces ? [] : seen.filter(o => o.label === 'person' && o.score < 0.6 && o.y > 0.5 && low(o) > 0.95 && o.w > 0.05), share = Math.min(usual, ...legs.map(o => o.y - 0.01));
   return share < 0.65 ? 0 : share;
 }
 /** Opens it. `shift` plus a time in it is the same moment in the main video. Gives null if it can't be used: the take does without. */
@@ -734,16 +739,16 @@ async function wideViews(W, shots, step, most, use) {
   const full = new MB.VideoSampleSink(W.video), little = sinkFor(W, 640), had = [];
   for (const { f } of shots) {
     if (had.length >= most) break;
-    if (!W.has(f.t, f.t)) continue;
+    await rest(); if (!W.has(f.t, f.t)) continue;
     // With faces it stays at the very moment that was picked, or someone may blink. Otherwise the sharpest one nearby.
     const t = f.faces.length ? W.at(f.t) : (await refine(W, { ...f, t: W.at(f.t), faces: [], objects: [] }, step)).t, got = await little.getCanvas(t);
     if (!got) continue;
     const look = { m: measure(got.canvas), faces: [], objects: [] }, share = wideShare(finder.ready() ? await finder.find(got.canvas).catch(() => []) : [], W.width, W.height, f.faces.length);
-    if (!share || had.some(h => alike(h, look))) continue;
+    if (!share || had.some(h => alike(h, look, 2))) continue;
     const sample = await full.getSample(t); if (!sample) continue;
     const img = canvas(W.width, W.height * share);
     try { sample.draw(img.getContext('2d'), 0, 0, W.width, W.height); } finally { sample.close(); }
-    had.push(look); await use(img); img.width = img.height = 0; await breathe(); await rest();
+    had.push(look); await use(img); img.width = img.height = 0; await breathe();
   }
 }
 
