@@ -28,7 +28,8 @@ send; for i in $(seq 1 30); do sleep 1; [ "$(gallery)" -ge 1 ] && break; done
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; sleep 12; shot 0-closed
 [ "$(gallery)" -ge 1 ] || { echo "Missing: the recording isn't in the gallery"; exit 1; }
 adb shell run-as $P sh -c '"cat files/takes/*/take.json"' | grep -q '"done":false' || { echo "Missing: the closed take"; exit 1; }
-adb shell am force-stop $P; adb shell run-as $P rm -r files/takes
+# Closed just before it tidied up, the app still has its own copy of the recording and rightly asks about it. That would cover the buttons later.
+adb shell am force-stop $P; adb shell run-as $P rm -rf files/takes files/camera
 adb shell am start -W -n $P/.MainActivity; sleep 5; send
 # The take has to be finished with the app off screen and the phone locked.
 sleep 25; shot 2-working; adb shell input keyevent HOME; sleep 3

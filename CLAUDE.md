@@ -99,6 +99,8 @@ Not tested anywhere, so suspect these first:
 - Boomerang frames are all held in memory, so they stay at about 720p.
 
 ## Known limits
+- Closed in the moment between a recording reaching the gallery and its copy in `files/camera` being deleted, the app asks about that
+  recording again although its take exists. Nothing is lost.
 - Slow motion of fast movement looks choppy on 30 fps video. Real frame interpolation would fix it; so does filming at 60.
 - Only the original has its full sound; highlights keep theirs, the other clips are silent.
 - `centernet` finds objects weakly. Crops of things and animals have had little testing.
