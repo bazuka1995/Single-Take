@@ -27,6 +27,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.util.Range
@@ -124,6 +125,15 @@ class LensActivity : ComponentActivity() {
     private var dual = true
     private var began = 0L
     private var longest = 15_000L
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    /** Told on the main thread how hot Android says the phone is. Only while filming. */
+    private val heat = PowerManager.OnThermalStatusChangedListener { status ->
+        if (recording && !ending) { tooHot = status >= HOT; if (status > 0) Report.add("heat $status while filming") }
+    }
+    private var watching = false
+    private var tooHot = false
+    /** The heat ended this recording. */
+    private var overheated = false
     private var tilt = OrientationEventListener.ORIENTATION_UNKNOWN
 
     private lateinit var picture: SurfaceView
@@ -251,6 +261,7 @@ class LensActivity : ComponentActivity() {
 
     override fun onDestroy() {
         // Something being saved finishes first, and tidies up itself.
+        watchHeat(false)
         if (!recording) { work.post { shut(); encoderThread.quitSafely() }; cameraThread.quitSafely() }
         super.onDestroy()
     }
@@ -401,10 +412,12 @@ class LensActivity : ComponentActivity() {
     private fun record() {
         if (recording || ending) return
         longest = seconds(this) * 1000L
-        // Each video is kept in the app and in the gallery, and what's made from them needs room too.
-        val room = (if (dual) 4 else 2) * (if (fast) TwinRecorder.bitRate(1920, 1080, 60) else TwinRecorder.bitRate(3840, 2160, 30)) / 8L * seconds(this) + 300_000_000
+        if (runCatching { power.currentThermalStatus }.getOrDefault(0) >= HOT) { Report.add("too hot to film, ${Report.heat(this)}"); say("Your phone is too hot to film. Let it cool down first", ready = true); return }
+        // Each video is kept in the app and in the gallery, and the page puts a third copy on disk while it works. What's made needs room too.
+        val room = (if (dual) 6 else 3) * (if (fast) TwinRecorder.bitRate(1920, 1080, 60) else TwinRecorder.bitRate(3840, 2160, 30)) / 8L * seconds(this) + 300_000_000
         if (filesDir.usableSpace < room) { say("Not enough space for ${seconds(this)} seconds. Free up %.1f GB".format((room - filesDir.usableSpace) / 1e9 + 0.05), ready = true); return }
         recording = true; ready = false
+        watchHeat(true) // From here on it always ends in stop or problem.
         screen.starting()
         val turn = turn(); val sound = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         work.post {
@@ -419,10 +432,19 @@ class LensActivity : ComponentActivity() {
         }
     }
 
+    /** Main thread only. */
+    private fun watchHeat(on: Boolean) {
+        if (on == watching) return
+        watching = on; tooHot = false
+        runCatching { if (on) power.addThermalStatusListener(heat) else power.removeThermalStatusListener(heat) }.onFailure { Log.w("SingleTake", "heat", it) }
+    }
+
     private fun tick() {
         if (!recording || ending) return
         val gone = SystemClock.elapsedRealtime() - began
         if (gone >= longest) return stop()
+        // Not before there's something to keep, like the button.
+        if (tooHot && gone > 1_000) { overheated = true; Report.add("too hot, so filming stopped after ${gone / 1000} s"); return stop() }
         screen.time(gone)
         screen.postDelayed(::tick, 100)
     }
@@ -431,6 +453,7 @@ class LensActivity : ComponentActivity() {
     private fun stop() {
         if (!recording || ending) return
         ending = true
+        watchHeat(false)
         screen.filming(false)
         say("Saving")
         work.post {
@@ -454,7 +477,7 @@ class LensActivity : ComponentActivity() {
                         // Closed from outside, by a tap on a notification or the app's icon. Too late for a result.
                         isFinishing || isDestroyed -> missed?.invoke(name.takeIf { kept }, result?.shiftUs)
                         !kept -> problem()
-                        else -> { setResult(Activity.RESULT_OK, Intent().putExtra("file", name).putExtra("shift", result!!.shiftUs)); finish() }
+                        else -> { setResult(Activity.RESULT_OK, Intent().putExtra("file", name).putExtra("shift", result!!.shiftUs).putExtra("hot", overheated)); finish() }
                     }
                 }
             }
@@ -468,12 +491,12 @@ class LensActivity : ComponentActivity() {
         work.post { round++; shut(); runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("phone", true)); finish() } }
     }
 
-    private fun problem() = runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("problem", FAILED)); finish() }
+    private fun problem() = runOnUiThread { watchHeat(false); setResult(Activity.RESULT_OK, Intent().putExtra("problem", FAILED)); finish() }
 
     companion object {
         const val FAILED = "That recording didn't work. Try again, or use the phone camera."
         /** How long a recording can be, in seconds. The home screen offers the same ones. */
-        val LENGTHS = listOf(15, 30)
+        val LENGTHS = listOf(15, 30, 60)
         fun settings(c: Context): android.content.SharedPreferences = c.getSharedPreferences("filming", Context.MODE_PRIVATE)
         fun seconds(c: Context) = settings(c).getInt("seconds", 15).takeIf { it in LENGTHS } ?: 15
 
@@ -483,6 +506,8 @@ class LensActivity : ComponentActivity() {
             val byWidth = (w * b <= h * a) == whole
             return if (byWidth) w to Math.round(w * b / a.toDouble()).toInt() else Math.round(h * a / b.toDouble()).toInt() to h
         }
+        /** One step before Android does all it can to cool down, which can cost the recording. */
+        private const val HOT = PowerManager.THERMAL_STATUS_SEVERE
         private const val OFF = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
 
         /** Where a finished recording goes when the camera screen was closed before it could answer. No name means it failed. Main thread only. */

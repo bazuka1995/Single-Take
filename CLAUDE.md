@@ -79,7 +79,13 @@ Not tested anywhere, so suspect these first:
   2 counts as on. Not to be tried: steadying live. If it matters in Highlights, choose calm wide pieces first, then try the gyroscope.
 - **Two lenses film at about 28 instead of 30, and 53 instead of 60** on the Pixel; the cause isn't known. Sound and length are right.
   The report's "before" and "filming" lines are for finding out: rate, gaps, and how frames before a long gap differ.
-- **A take holds four copies of a two-lens recording** (two videos, each here and in the gallery), so the space check goes by length.
+- **A take holds four copies of a two-lens recording** (two videos, each here and in the gallery), so the space check goes by length. It counts
+  six, as Chromium puts big blobs on disk too while a take is made.
+- **60 s fits without changing anything else**: `bitRate` makes 4K30 about 317 MB a lens, and only the normal one counts towards `BIG` (700 MB, or 93 Mbit/s for
+  60 s). `analyse` still looks 6 times a second and the AI at 90 frames, now one every 0.67 s. In desktop Chrome a 60 s pair took no more memory than a 15 s
+  one (the blobs were on disk); only reading the frames took longer.
+- **Filming stops by itself at Android's thermal status 3 (severe)**, through `stop` like the button, and doesn't start at 3 either. The listener is only
+  there from `record` to `stop` or `problem`. The report has the heat at both ends and each change. Nobody has seen yet how hot 60 s makes a phone.
 - **Highlights are skipped when nothing happens** (`isCalm`): no face, person or pet, and nothing moving by itself, for a second in
   all. `ownMove` takes out the camera's own movement first. Finders can call a whole floor a zebra, hence `isAlive`.
   Movement only counts if it's more than the camera's own sweep explains (`isMoving`): walking around a room
@@ -179,4 +185,4 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 1. Hear how it does on the Pixel: speed, picks, whether Nano's titles and choices are any good.
 2. Fix whatever that turns up from the untested list above.
 3. The wide views on the phone: how they look with people, and how much longer a take takes.
-4. 60 s recordings, if 30 s ones don't make the phone too hot.
+4. Whether 60 s recordings make the phone too hot: the report has the heat before and after.
