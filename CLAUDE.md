@@ -134,6 +134,13 @@ Not tested anywhere, so suspect these first:
 - **`between.js` has its own WebGL2 context**, closed after the clip. Without WebGL2, or if anything fails, slow motion is as before. It also stops as
   soon as it looks like taking over 45 s (`patience`, `tooLong`), a guess: 3 to 5 s a frame without a GPU, not yet timed on a phone. The report's `in-between frames` says.
 - **Dismissing a question never deletes anything**: `confirm` gives null then, and only a tapped button counts.
+- **`seconds:` in the report**: "decoding" is waiting for frames, with the shrinking of each; "drawing" is what's left of making a clip's frames, though
+  the GPU may only do it later, as part of "encoding"; "encoding" is waiting for the encoder. Other work overlaps, so a wait isn't all the time a chip was busy.
+- **The reverse clip is cut into pieces at key frames** (`pieceFrom`), as each piece is decoded from the key frame before it: it decoded every frame
+  about 2.5 times over, now 1.8. It holds 13 frames at a time, as many as fit in what a boomerang holds, or 10 (2.1 times over) if there is none
+  or the video is under 2 s. `tools/test_reverse.mjs` covers it.
+- **Looked for wasted work in Dec 2026 and found little else**: each clip decodes its own stretch, since keeping frames for the next one costs too much memory,
+  and photos are decoded again at full size. Best left until a report from the phone says what's slow.
 - **Each job fails alone**: one clip that can't be made doesn't lose the rest.
 - **`Work.kt` only keeps the app alive.** The making happens in the page, which belongs to the activity, so swiping the app
   away still ends it. `Page` hides from the WebView that it's off screen while it's busy, or its timers slow to a crawl.
@@ -153,8 +160,8 @@ Not tested anywhere, so suspect these first:
 - Only the original has its full sound; highlights keep theirs, the other clips are silent.
 - Crops of things and animals have had little testing. Some wheels seen squarely from the side still count as faces.
 - Highlights can still show the owner's own feet when they're sharp, as they count as a person moving.
-- Making a take took 141-158 s on the Pixel for 10-13 s of 4K, and nobody knows on what. The report's `seconds:` says, from v0.1.30.
-  "writing JPEGs", "saving", "Nano", "clip frames", "encoding" and "finishing clips" are also inside the job times. Our own JavaScript is about 1%.
+- Making a take took 141-158 s on the Pixel for 10-13 s of 4K, and nobody knows on what. The report's `seconds:` line says. A job's parts are in
+  brackets after it, with how often each happened. Our own JavaScript is about 1%.
 
 ## Testing
 Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/google-chrome`).
@@ -166,7 +173,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_space.py [out]                      # Free up space, with a pretend gallery
     python3 tools/test_between.py [out]                    # the made slow motion frames, on drawn pictures
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
-    node tools/test_slow.mjs; node tools/test_pick.mjs     # quick checks of the rules, also run on every build
+    node tools/test_slow.mjs; node tools/test_pick.mjs; node tools/test_reverse.mjs  # quick checks of the rules, also run on every build
 
 Without a GPU the analysis takes 1 to 3 minutes for a 10 s clip; that says nothing about a phone. Look at the pictures,
 not just the exit code. Use a clip of 5 s or more, or highlights and fast forward are skipped. Intel's `sample-videos`
