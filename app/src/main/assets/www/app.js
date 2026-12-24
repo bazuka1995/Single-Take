@@ -1,4 +1,4 @@
-import { makeTake, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, loadAI, timings } from './engine.js';
+import { makeTake, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, timings } from './engine.js';
 const $ = id => document.getElementById(id);
 const App = window.App;
 
@@ -103,20 +103,12 @@ function bubble(on) {
 const offerPhone = () => { if (press === null || held) return; held = true; console.log('Record: held'); bubble(true); App.buzz(); };
 function openPhone() { if ($('phone').hidden) return; bubble(false); $('hint').hidden = true; hinted(9); App.record(); }
 // A keyboard or TalkBack clicks without a touch, so that's never the end of a hold.
-const record = () => { bubble(false); both ? App.recordBoth() : App.record(); };
-$('record').onclick = e => { const was = held; held = false; if (was && e.detail) return; record(); };
+$('record').onclick = e => { const was = held; held = false; if (was && e.detail) return; bubble(false); both ? App.recordBoth() : App.record(); };
 $('record').onpointerdown = e => { held = false; if (!both || !e.isPrimary || e.button) return; press = e.clientY; $('record').setPointerCapture(e.pointerId); clearTimeout(holdTimer); holdTimer = setTimeout(offerPhone, 350); };
 $('record').onpointermove = e => { if (press === null) return; const up = press - e.clientY; if (up > 24) offerPhone(); if (held) $('phone').classList.toggle('over', up > 44); };
 $('record').onpointerup = () => { clearTimeout(holdTimer); press = null; if (held && $('phone').classList.contains('over')) openPhone(); };
 $('record').onpointercancel = () => { console.log('Record: touch taken away'); clearTimeout(holdTimer); press = null; held = false; bubble(false); };
 $('record').oncontextmenu = e => e.preventDefault();
-// Android has a long press of its own, and takes the touch away for it. Claiming the touch at the start prevents that, but then there's no click after a tap either.
-$('record').ontouchstart = e => { if (both && e.cancelable) e.preventDefault(); };
-$('record').ontouchend = e => {
-  if (!both || !e.cancelable) return; e.preventDefault();
-  const was = held, r = $('record').getBoundingClientRect(), t = e.changedTouches[0]; held = false;
-  if (!was && !e.touches.length && t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom) record();
-};
 // Let go without swiping, it stays to be tapped. A tap anywhere else puts it away.
 // The browser sometimes drops the click of a tap that soon follows another touch, so lifting the finger is enough. The click itself would land on whatever is behind.
 $('phone').onclick = openPhone; $('phone').ontouchend = e => { e.preventDefault(); openPhone(); };
@@ -427,4 +419,3 @@ $('ask').onclose = () => { if (!$('ask').open) answer?.(null); };
 show('home');
 if (!window.VideoEncoder || !window.VideoDecoder) toast('Update "Android System WebView" in the Play Store, then reopen this app.');
 App.ready(); checkNano().then(askLater);
-setTimeout(() => { if (!job) loadAI().catch(e => console.warn('AI', e)); }, 600);

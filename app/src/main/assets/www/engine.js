@@ -95,7 +95,7 @@ async function startAI() {
   return human = h;
 }
 let loading = null;
-/** Loads the AI once, however many ask for it at the same time. */
+/** Loads the AI once, however many ask for it at the same time. The page can't do anything else meanwhile, so not before it's needed. */
 export const loadAI = () => loading ??= startAI().catch(e => { loading = null; throw e; });
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);

@@ -66,6 +66,7 @@ Not tested anywhere, so suspect these first:
 - **An upright wide picture loses its bottom quarter** (`wideShare`): that's where the legs of whoever films are, and everything the normal lens
   sees is above it. The finder can't be trusted with legs: it calls them a couch or a bed. The setting `wide` turns wide views off.
 - **The wide view isn't steadied**: measured on three real pairs it moves less in the picture than the normal one, and only twists a little more.
+- **The AI only loads when a take is made.** It used to load as the app opened, which froze the page just when Record is tapped (31 s on the emulator).
 - **The preview fills the screen only if at least 75% of the picture still shows** (folded 81%, unfolded 58%). The small outline
   shows what's recorded and switches; the choice is kept apart for each screen.
 - **Steadying only helps the normal lens.** Measured on the Pixel by the twist left at 4-12 Hz: normal .070 off, .007 on; wide .072 off,
