@@ -54,7 +54,7 @@ tap() { # Taps a button by its text.
   done
   echo "tap $1: $at"; [ -n "$at" ] && adb shell input tap $at
 }
-tap "Save all"; sleep 12; shot 4-saved
+tap "Save all"; ROW=${at#* }; sleep 12; shot 4-saved
 SAVED=$(gallery)
 echo "Saved to gallery: $SAVED"
 CLIPS=$(adb shell content query --uri content://media/external/video/media --projection _display_name:is_pending | grep SingleTake_ | grep -c is_pending=0)
@@ -83,13 +83,13 @@ top() { adb shell dumpsys activity activities | grep -m1 topResumedActivity; }
 await() { local n t; for n in $(seq 1 15); do t=$(top); echo "$t" | grep -q "$P/.$1" && [ "$2" != not ] && return 0; [ "$2" = not ] && [ -n "$t" ] && ! echo "$t" | grep -qiE "$P/|launcher" && { echo "Opened: $t"; return 0; }; sleep 2; done; echo "On top: $t"; return 1; }
 # Record: held and swiped up it opens the phone's camera, tapped it opens ours, where a button opens the phone's too.
 adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
-tap Record || { echo "Missing: Record on the home screen"; exit 1; }
+# Just after a start uiautomator sees nothing of the page, so this goes by place: right of the middle, in the same row as Save all was.
+X=$(($(adb shell wm size | tail -1 | grep -oE '[0-9]+x' | tr -d x) * 71 / 100)); Y=$ROW; echo "Record is at $X $Y"; shot 6-home
+adb shell input tap $X $Y
 await LensActivity || { echo "Missing: our camera after a tap on Record"; exit 1; }
 sleep 6; shot 6a-ours; tap "Phone camera" || { echo "Missing: the phone camera button"; exit 1; }
 await "" not || { echo "Missing: the phone's camera after its button"; exit 1; }
 sleep 4; shot 6b-phone; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
-tap Record >/dev/null; await LensActivity; adb shell input keyevent BACK; await MainActivity; sleep 2 # Only to know where the button is.
-X=${at% *}; Y=${at#* }
 adb shell input motionevent DOWN $X $Y; sleep 1; shot 6c-held; adb shell input motionevent MOVE $X $((Y - 120)); adb shell input motionevent MOVE $X $((Y - 220)); adb shell input motionevent UP $X $((Y - 220))
 await "" not || { echo "Missing: the phone's camera after holding Record and swiping up"; exit 1; }
 adb shell am force-stop $P
