@@ -1,0 +1,49 @@
+// Checks where a clip of a chosen moment begins and ends, and how other versions of the highlights are cut, on made-up times: node tools/test_clips.mjs
+import { readFileSync } from 'node:fs';
+const www = new URL('../app/src/main/assets/www/', import.meta.url), src = readFileSync(new URL('engine.js', www), 'utf8'), { beatOf, styleFor, TUNES } = await import(new URL('music.js', www));
+const fn = name => { const m = new RegExp(`(?:export )?(function ${name}\\([\\s\\S]*?\\n})`).exec(src); if (!m) throw new Error('engine.js changed: ' + name); return m[1]; };
+const line = start => { const a = src.indexOf(start); if (a < 0) throw new Error('engine.js changed: ' + start); return src.slice(a, src.indexOf('\n', a)); };
+const E = new Function('beatOf', 'styleFor', ['stretchAt', 'busiest', 'cutPlan', 'lengths', 'noteMoments', 'readMoments', 'subjectOf'].map(fn).join('\n') + '\n' + [line('const clamp ='), line('const SIZES ='), line('const styleOf ='), line('const PETS ='), line('const LIVELY =')].join('\n') + ';return { stretchAt, busiest, cutPlan, lengths, noteMoments, readMoments, subjectOf }')(beatOf, styleFor);
+let bad = 0, n = 0; const is = (what, ok, more = '') => { n++; if (!ok) { bad++; console.log('FAIL', what, more); } };
+
+for (const start of [0, 0.4]) for (const long of [0.8, 1, 1.9, 5, 60]) for (const len of [1.2, 2]) for (let k = 0; k <= 20; k++) {
+  const end = start + long, L = Math.min(len, long), at = start + long * k / 20, s = E.stretchAt(at, L, start, end), name = `${len} s at ${at.toFixed(2)} of ${start}-${end}`;
+  is(name + ': all of it in the video', s.a >= start && s.b <= end + 1e-9 && Math.abs(s.b - s.a - L) < 1e-9, JSON.stringify(s)); is(name + ': the moment is in it', at >= s.a - 1e-9 && at <= s.b + 1e-9);
+  if (at - L / 2 >= start && at + L / 2 <= end) is(name + ': in the middle', Math.abs((s.a + s.b) / 2 - at) < 1e-9);
+}
+
+let seed = 7; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647, shot = { shot: true };
+/** What the cut was up to v0.1.42, to see that a take still gets the same. */
+function before(frames, duration, end, beat, shots) {
+  const fps = 30, len = Math.max(2, Math.round(Math.min(1.8, Math.max(1, duration / 6)) / beat)) * beat, clips = [], parts = [];
+  while (clips.length < 4) { const s = E.busiest(frames, len, clips); if (!s) break; clips.push({ a: s.a, b: Math.min(s.b, end) }); }
+  const photos = shots.slice(0, 3); let nth = 0;
+  for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { c.nth = nth++; parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
+  let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
+  return { parts, total, len, nth };
+}
+const near = { short: 0, long: 0 }; let films = 0;
+for (const long of [5, 6, 8, 10, 15, 20, 30, 60, 180]) for (const photos of [0, 3, 5]) for (let k = 0; k < 8; k++) {
+  const count = Math.min(400, Math.round(long * 6)), start = k % 2 * 0.4, end = start + long, amount = 0.01 + 0.015 * k;
+  const frames = Array.from({ length: count }, (_, i) => ({ t: start + (i + 0.5) * long / count, action: random(), move: { amount, x: 0.3, y: 0.6 }, faces: random() < 0.3 ? [{ x: 0.2, y: 0.1, w: 0.2, h: 0.3 }] : [], objects: [] }));
+  const text = E.noteMoments({ frames }, { start, end }), m = E.readMoments(text), shots = Array(photos).fill(shot), name = `${long} s, ${photos} photos, ${k}`; films++;
+  is(name + ': small enough to keep', text.length < 26000, text.length); is(name + ': same subjects after keeping them', m.frames.every((f, i) => { const s = E.subjectOf(frames[i]); return s ? Math.abs(s.x - f.about.x) + Math.abs(s.h - f.about.h) < 1e-3 : !f.about; }));
+  for (const tune of Object.keys(TUNES)) {
+    const beat = beatOf(tune), same = E.cutPlan(frames, long, end, beat, shots), kept = E.cutPlan(m.frames, m.end - m.start, m.end, beat, shots), all = E.lengths(m, tune, photos);
+    is(`${name}, ${tune}: as it always was`, JSON.stringify(same) === JSON.stringify(before(frames, long, end, beat, shots)));
+    is(`${name}, ${tune}: the same from what was kept`, same.parts.length === kept.parts.length && same.parts.every((p, i) => Math.abs(p.a - kept.parts[i].a) < 1e-3 && Math.abs(p.n - kept.parts[i].n) <= 1));
+    for (const size of ['short', 'long']) if (all[size] == null) near[size]++; else is(`${name}, ${tune}: ${size} really is`, size === 'short' ? all.short <= 0.8 * all.usual : all.long >= 1.2 * all.usual);
+    if (long >= 20 && photos) is(`${name}, ${tune}: there's room for a long one`, all.long != null);
+    if (long > 5) is(`${name}, ${tune}: there's always a short one`, all.short != null, JSON.stringify(all));
+    for (const size of ['short', 'usual', 'long']) {
+      const { parts } = E.cutPlan(m.frames, long, m.end, beat, shots, size), clips = parts.filter(p => !p.shot).sort((a, b) => a.a - b.a);
+      is(`${name}, ${tune}, ${size}: nothing twice`, clips.every((c, i) => !i || c.a >= clips[i - 1].b - 1e-6)); is(`${name}, ${tune}, ${size}: inside the video`, clips.every(c => c.a >= start && c.b <= end + 1e-6));
+      // Each cut falls on a beat of the music, to within what rounding to frames can add up to. The last moment may be cut off by the end of the video.
+      const cut = parts.findIndex(p => Math.abs((p.b - p.a) / beat - Math.round((p.b - p.a) / beat)) > 0.01);
+      is(`${name}, ${tune}, ${size}: cut on the beat`, parts.slice(0, cut < 0 ? undefined : cut + 1).every(p => Math.abs(p.at / beat - Math.round(p.at / beat)) * beat < 0.1), parts.map(p => (p.at / beat).toFixed(2)).join(' '));
+    }
+  }
+}
+for (const text of ['', '{', '{}', 'null', '{"v":2,"frames":[[0,0,0]],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[[0,0,0]],"start":0,"end":9,"style":"waltz"}']) is('unusable notes give nothing: ' + text, E.readMoments(text) === null);
+is('no two tunes have the same beat', new Set(Object.keys(TUNES).map(beatOf)).size === Object.keys(TUNES).length); is('a take itself only gets the three it always had', [0, 0.03, 0.1].map(styleFor).join() === 'calm,bright,lively');
+console.log(`no longer version ${near.long} times, no shorter one ${near.short}, of ${films * 4}`); console.log(`${n - bad} of ${n} fine`); process.exit(bad ? 1 : 0);

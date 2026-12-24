@@ -53,7 +53,7 @@ dialog{margin:auto;border:0;border-radius:28px;padding:24px;background:var(--bg)
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #stay{text-align:center;font-size:14px;color:var(--dim);padding:14px 24px 0}#stop{align-self:center;flex:none;height:44px;margin-top:4px}
 #select{height:44px;padding:0 12px}#by{text-align:center;font-size:13px;color:var(--dim);min-height:19px;padding:0 16px}
-#keep{display:flex;justify-content:center;align-items:center;gap:8px;padding-top:4px}#keep .soft{height:44px}
+#keep{display:flex;justify-content:center;align-items:center;gap:8px;padding-top:4px}#keep .soft{height:48px}
 .away{display:none}#all{height:48px;padding:0 12px;margin-right:-4px}
 .picking .take::after{content:"";position:absolute;z-index:2;left:10px;top:22px;width:26px;height:26px;border-radius:13px;border:2px solid #fff;background:rgba(0,0,0,.35)}.picking .take{position:relative}
 .picking .take[aria-pressed=true]::after{background:var(--main) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.500l4 4 8-9"/></svg>') center/18px no-repeat;box-shadow:0 0 0 1px var(--on)}.picking .take[aria-pressed=true] img{outline:4px solid var(--main);outline-offset:-4px;filter:brightness(.7)}
@@ -70,3 +70,7 @@ dialog{margin:auto;border:0;border-radius:28px;padding:24px;background:var(--bg)
 @media (prefers-reduced-motion:reduce){#nanoBar.unsure i{width:100%;opacity:.5}}
 #opts{max-height:calc(100% - var(--t) - var(--b) - 32px);overflow-y:auto}#opts h3{font-size:16px;font-weight:500;margin-top:20px}#opts #lengths{justify-content:stretch;margin-top:10px}
 #lengths button{flex:1;height:48px;padding:0 8px;background:var(--tile)}#lengths button[aria-checked=true]{background:var(--main);color:var(--on)}#report,#free{height:48px;padding:0;margin-top:12px}#opts #freed{color:var(--ink)}
+#acts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:8px;flex:none}#acts>*{margin-top:4px}#acts #keep{padding-top:0}#clips{display:flex}#clips button,#again{height:48px}#clips button{padding:0 16px}
+#making{display:flex;flex-wrap:wrap;align-items:center;width:min(100%,420px);padding:0 24px}#making p{flex:1;font-size:15px}#halt{height:48px;padding:0 12px;margin-right:-12px}#making .bar{display:block;width:100%;margin:0}
+#version{max-height:calc(100% - var(--t) - var(--b) - 32px);overflow-y:auto}#version h3{font-size:16px;font-weight:500;margin-top:18px}#version p{color:var(--dim);font-size:14px;margin-top:14px;min-height:3em}#version .chips{justify-content:flex-start;margin-top:10px}
+.chips button{flex:1 0 28%;height:48px;padding:0 6px;border-radius:24px;background:var(--tile)}.chips button[aria-checked=true]{background:var(--main);color:var(--on)}.chips small{display:block;font-size:12px;font-weight:400;margin-top:4px}

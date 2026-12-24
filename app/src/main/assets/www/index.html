@@ -35,12 +35,16 @@
   <div id="pager"></div>
   <p id="label" aria-live="polite"></p>
   <p id="by"></p>
-  <div id="keep" hidden><button class="icon" id="prev" aria-label="Back one frame"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="grab" class="soft">Keep this frame</button><button class="icon" id="next" aria-label="Forward one frame"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+  <div id="acts"><div id="keep" hidden><button class="icon" id="prev" aria-label="Back one frame"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="grab" class="soft">Keep this frame</button><button class="icon" id="next" aria-label="Forward one frame"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+    <div id="clips" hidden><button id="slowHere" class="text" aria-label="Slow motion of this moment">Slow motion</button><button id="boomHere" class="text" aria-label="Boomerang of this moment">Boomerang</button></div>
+    <button id="again" class="soft" hidden>Make another version</button>
+    <div id="making" hidden><p id="makingText" role="status"></p><button id="halt" class="text">Stop</button><span class="bar"><i></i></span></div></div>
   <div id="film" class="strip"></div>
   <footer><button id="share" class="soft">Share</button><button id="edit" class="soft">Edit</button><button id="save" class="soft">Save</button><button id="saveAll" class="main">Save all</button></footer>
 </main>
 <dialog id="ask"><p></p><div><button value="no" class="text"></button><button value="yes" class="main"></button></div></dialog>
-<dialog id="opts"><h2>Settings</h2><h3>What to make</h3><p>Best shots are always made.</p><div id="kinds"></div><h3 id="lengthName">Longest recording</h3><div id="lengths" role="radiogroup" aria-labelledby="lengthName"></div><h3>Storage</h3><p>Recordings are kept here and in your gallery. This removes the app’s own copies of the ones it finds in your gallery.</p><button class="text" id="free">Free up space</button><p id="freed" aria-live="polite"></p><h3>If something goes wrong</h3><p>The report has technical details about filming and making takes, like frame rates. It has none of your photos, videos or titles.</p><button class="text" id="report">Share test report</button><div><button class="main" id="optsDone">Done</button></div></dialog>
+<dialog id="opts"><h2>Settings</h2><h3>What to make</h3><p>Best shots are always made.</p><div id="kinds"></div><h3 id="lengthName">Longest recording</h3><div id="lengths" role="radiogroup" aria-labelledby="lengthName"></div><h3>Storage</h3><p>Recordings are kept here and in your gallery. This removes the app’s own copies of the ones it finds in your gallery. Those takes can’t make more clips after that.</p><button class="text" id="free">Free up space</button><p id="freed" aria-live="polite"></p><h3>If something goes wrong</h3><p>The report has technical details about filming and making takes, like frame rates. It has none of your photos, videos or titles.</p><button class="text" id="report">Share test report</button><div><button class="main" id="optsDone">Done</button></div></dialog>
+<dialog id="version" aria-labelledby="versionName"><h2 id="versionName">Another version</h2><h3 id="tuneName">Music</h3><div id="tunes" class="chips" role="radiogroup" aria-labelledby="tuneName"></div><h3 id="sizeName">Length</h3><div id="sizes" class="chips" role="radiogroup" aria-labelledby="sizeName"></div><p id="versionNote" aria-live="polite"></p><div><button class="text" id="versionNo">Cancel</button><button class="main" id="versionGo">Make it</button></div></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>

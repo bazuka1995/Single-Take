@@ -34,6 +34,7 @@ Not tested anywhere, so suspect these first:
 - `detect.js`: finds people, animals and things. `tools/convert_finder.py` made its model.
 - `between.js`: makes the in-between frames of slow motion, on the GPU.
 - `music.js`: composes the highlight music. `highlights` cuts to its beat.
+- `makeClip` in `engine.js`, `askExtra` and `makeExtra` in `app.js`: one more clip for a take that's done.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
 - `LensScreen.kt`: how the camera looks: buttons, words and where they go. It only draws and reports taps.
@@ -117,6 +118,12 @@ Not tested anywhere, so suspect these first:
   boomerang at 2x, twice. Theirs gave 4 photos of a cat, 4 of a street, none of a table, no collage, and highlights only of the cat.
 - **Clip sizes are rounded to multiples of 16** (1080 → 1088) because some phone encoders refuse other sizes.
 - **Videos are loaded whole as blobs** before playing, because the request interceptor doesn't serve byte ranges.
+- **More clips for a finished take** (`extra` in `app.js`): slow motion or a boomerang of a chosen moment, and other versions of the Highlights. One at a time, in
+  the same line as takes (`work`), with the same `stop`, `rest` and `working`. `addExtra` waits for `saving` and `keeping`, then reads the take again and writes it without
+  waiting in between: anything may have happened to it. `slipIn` adds it to the open take without a redraw.
+- **`moments.json` holds what the Highlights need of the analysis** (up to 25 KB), so another version doesn't look at the video again. Not in `take.json`, which is read for every
+  take each time the home screen is drawn. Older takes have none: they're analysed again, once. The best shots come from the take as it is now.
+- **`playful` music is only for other versions**: `styleFor` never picks it. Nobody has listened to it. Its `hop` branch in `compose` leaves the other tunes as they were.
 - **`breathe` uses MessageChannel**, not setTimeout, which is slowed right down when the app is in the background.
 - **Face sharpness is measured separately**: a blurred person in front of a crisp wall used to win. Frames scoring under
   72% of the best are dropped, which removes empty scenes after people leave.
@@ -173,8 +180,10 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_home.py [out]                       # ticking takes and deleting them
     python3 tools/test_space.py [out]                      # Free up space, with a pretend gallery
     python3 tools/test_between.py [out]                    # the made slow motion frames, on drawn pictures
+    python3 tools/test_more.py [out]                       # more clips for a finished take, with a pretend engine
+    python3 tools/test_moment.py video.mp4 [out]           # finds the frames of such clips in the video again
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
-    node tools/test_slow.mjs; node tools/test_pick.mjs; node tools/test_reverse.mjs  # quick checks of the rules, also run on every build
+    node tools/test_slow.mjs; node tools/test_pick.mjs; node tools/test_clips.mjs; node tools/test_reverse.mjs  # quick checks of the rules, also run on every build
 
 Without a GPU the analysis takes 1 to 3 minutes for a 10 s clip; that says nothing about a phone. Look at the pictures,
 not just the exit code. Use a clip of 5 s or more, or highlights and fast forward are skipped. Intel's `sample-videos`

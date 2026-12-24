@@ -1,4 +1,4 @@
-import { makeTake, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, timings } from './engine.js';
+import { makeTake, makeClip, lengths, readMoments, TUNES, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, timings } from './engine.js';
 const $ = id => document.getElementById(id);
 const App = window.App;
 
@@ -72,7 +72,7 @@ async function askUnsure() {
     unsure.shift();
   }
 }
-window.goBack = () => { if (!$('phone').hidden) { bubble(false); return true; } for (const d of [$('ask'), $('opts')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (ticked) { tick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
+window.goBack = () => { if (!$('phone').hidden) { bubble(false); return true; } for (const d of [$('ask'), $('opts'), $('version')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (ticked) { tick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = window.goBack);
 
 // ---------- Home ----------
@@ -152,7 +152,7 @@ function drawLengths() {
 }
 $('report').onclick = () => App.shareReport();
 $('gear').onclick = () => { drawLengths(); if (!freeing) $('freed').textContent = ''; $('opts').showModal(); }; $('optsDone').onclick = () => $('opts').close();
-$('now').onclick = () => show('work');
+$('now').onclick = () => { const t = !job && extra?.on && list().find(t => t.id === extra.id); t ? openTake(t, Math.max(0, t.items.findIndex(i => i.name === extra.after))) : show('work'); };
 
 let nano = 'none';
 const NANO_OFFER = $('nanoText').textContent;
@@ -184,8 +184,8 @@ $('nanoGet').onclick = async () => {
 // ---------- Making a take ----------
 const queue = []; let job = null, opening = 0;
 function showNow() {
-  $('now').hidden = !job && !opening; $('now').disabled = !job;
-  if (!job && opening) { $('nowText').textContent = 'Copying your video'; document.querySelectorAll('.bar i').forEach(i => i.style.width = 0); }
+  $('now').hidden = !job && !opening && !extra?.on; $('now').disabled = !job && !extra?.on;
+  if (!job && !extra?.on && opening) { $('nowText').textContent = 'Copying your video'; document.querySelectorAll('.bar i').forEach(i => i.style.width = 0); }
   if (opening) $('empty').hidden = true;
 }
 /** Longer or bigger than this is worth asking about first. */
@@ -206,14 +206,16 @@ async function add(t) {
     // It stays on the home screen, not finished, so nothing is lost.
     t.why = 'You chose not to make this one yet. It’s a very long video.'; App.writeMeta(t.id, JSON.stringify(t));
     // Said for this video first, or the phone goes on thinking it's still to be made and the notification stays.
-    App.working(t.id); App.working(job?.id || '');
+    App.working(t.id); App.working(job?.id || extra?.id || '');
     if (screen === 'home') drawHome(); return;
   }
-  queue.push(t); if (job) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(!ticked); // Not under someone's fingers while they're choosing.
+  queue.push(t); if (job || extra?.on) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(!ticked); // Not under someone's fingers while they're choosing.
 }
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
   if (!t) return;
+  // It was only one more clip for it. The take is as it was.
+  if (t.done !== false) { t.light = true; App.writeMeta(id, JSON.stringify(t)); return toast('That clip was too much for your phone. The next one you make for this take will be smaller.'); }
   // Next time, make smaller ones.
   t.light = true; t.why = 'It was too much for your phone. Trying again makes smaller photos and clips.';
   App.writeMeta(id, JSON.stringify(t)); openTake(t);
@@ -243,7 +245,7 @@ async function askNano(photos) {
 let asking = '';
 /** Takes made while the app was off screen have Nano's choice waiting (`later`). Asks for them once it's back. */
 async function askLater() {
-  if (asking || away || job || nano !== 'ready') return;
+  if (asking || away || job || extra?.on || nano !== 'ready') return;
   const t = list().find(t => t.done && t.later), shots = t?.items.filter(i => i.kind === 'best');
   if (!t) return;
   asking = t.id; if (open?.t.id === t.id) showBy();
@@ -277,7 +279,8 @@ async function small(src) {
   return c.toDataURL('image/jpeg', 0.85);
 }
 async function work(front) {
-  if (job || !queue.length) return;
+  if (job || extra?.on) return;
+  if (!queue.length) return makeExtra();
   const t = queue.shift(), { id } = t, original = t.items.find(i => i.kind === 'original'), left = t.items.filter(i => i !== original);
   // Anything left from an earlier try is made again.
   if (left.length) App.removeFiles(id, left.flatMap(i => [i.name, i.thumb]).join(','));
@@ -298,13 +301,15 @@ async function work(front) {
       wide: t.wide && { shift: t.wide.shift, get: async () => (await fetch(url(id, t.wide.name))).blob() },
       judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
-        const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best };
+        const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best, tune: it.tune };
         await write(id, item.name, it.blob); await write(id, item.thumb, it.thumb);
         job.items.splice(-1, 0, item); writeMeta(job);
         const c = cell(id, item); c.disabled = true; c.style.opacity = 1; $('arrivals').append(c); $('arrivals').scrollLeft = 1e6;
       },
     });
     if (job.items.length < 2) throw new Error('nothing');
+    // For other versions of the highlights. Without it they still work, only slower.
+    if (job.items.some(i => i.kind === 'highlight')) await write(id, MOMENTS, new Blob([r.moments])).catch(e => console.warn('moments', e));
     Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, calm: r.calm, hdr: r.hdr, done: true }); writeMeta(job);
     note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
     // On a line of its own, as the report cuts long ones short.
@@ -324,7 +329,7 @@ async function work(front) {
     if (screen === 'work' && !queue.length) show('home');
   }
   // With another one waiting, it goes straight on: Android won't let the work start again from the background.
-  if (!queue.length) App.working('');
+  if (!queue.length && !extra) App.working('');
   showNow(); $('source').removeAttribute('src'); $('source').load(); if (src) URL.revokeObjectURL(src);
   if (screen === 'home') drawHome();
   work(screen === 'work'); askLater();
@@ -339,10 +344,15 @@ function showBy() {
     : t.later ? 'Gemini Nano hasn’t looked at these yet' : t.nanoSays ? 'Gemini Nano didn’t help: ' + t.nanoSays : '';
   $('by').textContent = [who, t.items[i]?.best && t.calm ? 'Little happened, so there’s less this time' : ''].filter(Boolean).join('. ');
 }
+const goTo = i => $('pager').scrollTo({ left: i * $('pager').clientWidth, behavior: Math.abs(i - open.i) > 2 ? 'instant' : 'smooth' });
+function filmCell(t, it) {
+  const c = cell(t.id, it); hold(c, () => picked || pick([it]));
+  c.onclick = () => picked ? pick(picked.includes(it) ? picked.filter(x => x !== it) : [...picked, it]) : goTo(t.items.indexOf(it)); return c;
+}
 function openTake(t, at = 0) {
   show('take'); pick(null); open = { t, i: -1 };
   $('takeTitle').textContent = t.title || when(t.created);
-  $('film').replaceChildren(...t.items.map((it, i) => { const c = cell(t.id, it); hold(c, () => picked || pick([it])); c.onclick = () => picked ? pick(picked.includes(it) ? picked.filter(x => x !== it) : [...picked, it]) : $('pager').scrollTo({ left: i * $('pager').clientWidth, behavior: Math.abs(i - open.i) > 2 ? 'instant' : 'smooth' }); return c; }));
+  $('film').replaceChildren(...t.items.map(it => filmCell(t, it)));
   $('unfinished').hidden = t.done !== false; $('unfinished').querySelector('p').textContent = t.why || 'The app was closed before this take was done.';
   clearPager(); $('pager').append(...t.items.map(() => el('div', 'page')));
   $('pager').scrollLeft = at * $('pager').clientWidth; turn(at);
@@ -351,23 +361,23 @@ function turn(i) {
   if (!open || i === open.i || !open.t.items[i]) return;
   open.i = i; const { t } = open, pages = $('pager').children;
   $('label').textContent = t.items[i].title; $('keep').hidden = t.items[i].kind !== 'original';
-  showBy();
+  showBy(); offer();
   [...$('film').children].forEach((c, k) => c.setAttribute('aria-current', k === i));
   $('film').children[i].scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-  t.items.forEach((it, k) => Math.abs(k - i) <= 1 ? fill(pages[k], t, it, k) : empty(pages[k]));
+  t.items.forEach((it, k) => Math.abs(k - i) <= 1 ? fill(pages[k], t, it) : empty(pages[k]));
   for (const p of pages) { const v = p.querySelector('video'); if (v) p === pages[i] ? (v.currentTime = 0, play(v)) : v.pause(); }
 }
 const clearPager = () => { [...$('pager').children].forEach(empty); $('pager').replaceChildren(); };
 $('finish').onclick = () => { const { t } = open; show('home'); add(t); };
 function empty(p) { if (p.dataset.src) URL.revokeObjectURL(p.dataset.src); p.dataset.src = ''; p.dataset.on = ''; p.replaceChildren(); }
-async function fill(p, t, it, k) {
+async function fill(p, t, it) {
   if (p.dataset.on) return; p.dataset.on = 1;
   if (it.type === 'photo') { const i = el('img'); i.alt = it.title; i.src = url(t.id, it.name); return p.replaceChildren(i); }
   // Loaded whole, because Android can't serve part of a file to a page's video player.
   const src = URL.createObjectURL(await (await fetch(url(t.id, it.name))).blob());
   if (!p.dataset.on || !p.isConnected) return URL.revokeObjectURL(src);
   const v = el('video'); p.dataset.src = src; v.src = src; v.loop = it.kind !== 'original'; v.playsInline = true; v.controls = it.kind === 'original'; v.setAttribute('aria-label', it.title);
-  p.replaceChildren(v); if (open?.i === k) play(v);
+  p.replaceChildren(v); if (open?.t.items[open.i] === it) play(v);
 }
 $('pager').onscroll = () => turn(Math.round($('pager').scrollLeft / $('pager').clientWidth));
 addEventListener('resize', () => { if (open) $('pager').scrollLeft = open.i * $('pager').clientWidth; });
@@ -398,11 +408,13 @@ async function removeItems(items) {
   const { t } = open, original = items.find(i => i.kind === 'original');
   if (saving.has(t.id)) return toast('Still saving to your gallery');
   if (original && t.done === false) return toast('The original is needed to finish this take');
+  if (original && items.length < t.items.length && extra?.id === t.id) return toast('The original is needed for the clip being made');
   const only = original && t.camera && !original.saved, all = items.length === t.items.length;
   // The wide-angle video goes with the original it was filmed beside.
   const wide = (all || original) && t.wide, lost = wide && !wide.saved;
   if (!await confirm(only || lost ? `Delete these? ${gone(only, lost)}` : items.length === 1 ? 'Delete this item? A copy in your gallery stays there.' : `Delete these ${items.length} items? Copies in your gallery stay there.`, 'Keep', 'Delete')) return;
-  if (all) { App.remove(t.id); return show('home'); }
+  // A clip may have been added while the question was open.
+  if (all && items.length === t.items.length) { dropExtra(t.id); App.remove(t.id); return show('home'); }
   const at = open.i;
   if (!takeOut(t, items, wide)) return toast('That didn’t work. Your phone may be low on space.');
   openTake(t, Math.min(at, t.items.length - 1));
@@ -419,7 +431,7 @@ function takeOut(t, items, wide) {
 // ---------- Freeing up space ----------
 let freeing = false;
 /** Whether nothing else is using this take, or holds a copy of its list that it may write back. */
-const idle = t => t.done !== false && t.id !== job?.id && !queue.some(q => q.id === t.id) && !saving.has(t.id) && keeping !== t.id && open?.t.id !== t.id;
+const idle = t => t.done !== false && t.id !== job?.id && !queue.some(q => q.id === t.id) && !saving.has(t.id) && keeping !== t.id && extra?.id !== t.id && open?.t.id !== t.id;
 const originalOf = t => t.items.find(i => i.kind === 'original');
 /** What can go from a take, given the sizes of the videos that are in the gallery right now. The original only goes with its wide-angle video, which nothing could show or delete after it. */
 function spare(t, sizes) {
@@ -488,6 +500,139 @@ $('grab').onclick = async () => {
   $('grab').disabled = false; keeping = '';
 };
 
+// ---------- More clips for a take that's done ----------
+/** What `noteMoments` in engine.js wrote. In its own file, not take.json, which is read for every take each time the home screen is drawn. */
+const MOMENTS = 'moments.json';
+/**
+ * The clip being made for a take that's done, or waiting its turn: `{ id, after, kind, title, doing }` and what `makeClip` needs. `after` is the name of the
+ * item it was asked from. Only one at a time, never beside a take being made. `on` once it has started.
+ */
+let extra = null;
+const read = async (id, name) => { const r = await fetch(url(id, name)); if (!r.ok) throw new Error('missing'); return r; };
+/** Shows the buttons for making more from the item on screen, or how the clip that's being made is getting on. */
+function offer() {
+  if (!open) return;
+  const { t, i } = open, it = t.items[i], mine = extra?.id === t.id, can = t.done !== false && !mine && !!originalOf(t);
+  $('clips').hidden = !can || it?.kind !== 'original'; $('again').hidden = !can || it?.kind !== 'highlight';
+  $('making').hidden = !mine; if (!mine) return;
+  $('makingText').textContent = extra.stopped ? 'Stopping' : extra.on ? extra.doing : `${extra.doing}, after the take being made`; $('halt').disabled = !!extra.stopped;
+  $('making').querySelector('.bar').hidden = !extra.on;
+}
+function askExtra(x) {
+  if (extra) return toast('Another clip is being made. Try again when it’s done.');
+  extra = x; offer(); work(false);
+}
+/** Forgets the clip being made for this take. What there is of it is thrown away. */
+function dropExtra(id) {
+  if (extra?.id !== id) return;
+  if (extra.on) { extra.stopped = true; stop(); } else { extra = null; if (!job && !queue.length) App.working(''); }
+  offer();
+}
+$('halt').onclick = () => dropExtra(extra?.id);
+function aroundHere(kind, title, name) {
+  const v = playing(), { t, i } = open; if (!v) return;
+  v.pause(); askExtra({ id: t.id, after: t.items[i].name, kind, title, name, doing: `Making your ${name}`, at: v.currentTime });
+}
+$('slowHere').onclick = () => aroundHere('slow', 'Your slow motion', 'slow motion');
+$('boomHere').onclick = () => aroundHere('boomerang', 'Your boomerang', 'boomerang');
+async function makeExtra() {
+  const x = extra; if (!x || x.on) return;
+  x.on = true; stop(false); App.working(x.id); progress(0.01, x.doing); showNow(); offer();
+  const began = Date.now(); let why = '', done = null;
+  try {
+    await rest();
+    const t = list().find(t => t.id === x.id), original = t && originalOf(t);
+    if (!original) throw new Error(t ? 'The original video isn’t in the app any more.' : 'stopped');
+    const blob = await (await read(t.id, original.name)).blob(), version = x.kind === 'highlight', shots = [];
+    // The best shots as they are now, so without any that were deleted.
+    if (version) for (const i of bests(t)) await read(t.id, i.name).then(r => r.blob()).then(b => shots.push(b), e => console.warn('shot', e));
+    const r = await makeClip(blob, {
+      ...x, shots, light: !!t.light, taken: t.taken, moments: version ? await momentsOf(t.id) : null,
+      remember: text => write(t.id, MOMENTS, new Blob([text])).catch(e => console.warn('moments', e)),
+      wide: version && t.wide && !off.has('wide') && { shift: t.wide.shift, get: async () => (await read(t.id, t.wide.name)).blob() },
+      progress: (p, text = x.doing) => { progress(p, text); if (extra === x && !x.stopped) $('makingText').textContent = text; },
+    });
+    await addExtra(x, r); done = r;
+    note(() => `extra ${x.kind}${version ? ` ${x.tune || 'no music'} ${r.size}` : ''} made in ${Math.round((Date.now() - began) / 1000)} s: ${timings()}`);
+  } catch (e) {
+    const m = e?.message || '';
+    if (m !== 'stopped' && !x.stopped) {
+      console.warn('clip failed', e?.stack || e); note(() => `extra ${x.kind} failed after ${Math.round((Date.now() - began) / 1000)} s: ${m || e}; ${timings()}`);
+      why = m === 'storage' ? 'Your phone is out of space.' : /^[A-Z].*\.$/.test(m) ? m : 'That clip couldn’t be made.';
+    }
+  }
+  extra = null; if (!queue.length) App.working('');
+  if (why || done) { const text = why || `Your ${x.name} is ready`; App.ended(x.id, text); toast(done?.note ? `${text}. ${done.note}.` : text); }
+  showNow(); offer(); if (screen === 'home') drawHome();
+  work(screen === 'work'); askLater();
+}
+/** Puts a finished clip in its take, which may have been changed, or deleted, since it was asked for. */
+async function addExtra(x, r) {
+  const base = `${x.kind === 'highlight' ? 'version' : 'keep'}-${Date.now()}`, version = x.kind === 'highlight';
+  const item = { name: base + '.mp4', thumb: base + '-t.jpg', kind: version ? 'highlight' : 'kept', title: version ? versionTitle(x.tune, r.size) : x.title, type: 'video', ...(version && { tune: x.tune, size: r.size }) };
+  try {
+    await write(x.id, item.name, r.blob); await write(x.id, item.thumb, r.thumb);
+    // These hold a copy of the take's list and write it back when they're done.
+    while (saving.has(x.id) || keeping === x.id) await new Promise(r => setTimeout(r, 200));
+    // From here on nothing waits, so nothing can come in between.
+    const t = list().find(t => t.id === x.id); if (!t || x.stopped) throw new Error('stopped');
+    const place = items => { const n = items.findIndex(i => i.name === x.after), o = items.findIndex(i => i.kind === 'original'); return n >= 0 ? version ? n + 1 : n : o >= 0 ? o : items.length; };
+    t.items.splice(place(t.items), 0, item); writeMeta(t);
+    if (open?.t.id === x.id) slipIn(item, place(open.t.items), x.after);
+  } catch (e) { App.removeFiles(x.id, item.name + ',' + item.thumb); throw e; }
+}
+/** Adds an item to the take on screen without disturbing what's being watched or ticked. Goes to it if the person is still where they asked for it. */
+function slipIn(item, at, after) {
+  const { t } = open, here = t.items[open.i], v = playing(), film = $('film'), pager = $('pager'), page = el('div', 'page'), c = filmCell(t, item);
+  t.items.splice(at, 0, item); film.insertBefore(c, film.children[at] || null); pager.insertBefore(page, pager.children[at] || null);
+  if (picked) c.setAttribute('aria-pressed', false);
+  if (at <= open.i) open.i++;
+  pager.scrollLeft = open.i * pager.clientWidth;
+  if (Math.abs(at - open.i) <= 1) fill(page, t, item);
+  if (here?.name === after && !picked && !answer && (here.kind !== 'original' || !v || v.paused)) goTo(at);
+}
+
+// ---------- Another version of the highlights ----------
+const bests = t => t.items.filter(i => i.kind === 'best');
+const momentsOf = async id => { try { return readMoments(await (await read(id, MOMENTS)).text()); } catch { return null; } };
+const versionTitle = (tune, size) => ({ short: 'Short highlights', long: 'Long highlights' }[size] || 'Highlights') + (tune ? `, ${TUNES[tune].toLowerCase()} music` : ', no music');
+/** The tune to suggest instead of the one it has, not far from it in mood. */
+const OTHER = { calm: 'playful', playful: 'bright', bright: 'playful', lively: 'bright' };
+/** What's being chosen: the version it comes from, and the tune and length so far. */
+let choice = null;
+function chips(box, all, value, then) {
+  $(box).replaceChildren(...all.map(([v, name, small, dead]) => {
+    const b = el('button'); b.textContent = name; if (small) { b.append(el('small')); b.lastChild.textContent = small; b.setAttribute('aria-label', `${name}, ${small.replace(' s', ' seconds')}`); }
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', v === value); b.disabled = !!dead; b.onclick = () => { then(v); drawVersion(); $(box).querySelector('[aria-checked=true]')?.focus({ preventScroll: true }); }; return b;
+  }));
+}
+function drawVersion() {
+  const { t, had, moments } = choice, long = moments && lengths(moments, choice.tune, bests(t).length);
+  // Another tune has another beat, so a length that was there may not be any more.
+  if (long && long[choice.size] == null) choice.size = 'usual';
+  chips('tunes', [...Object.entries(TUNES), ['', 'None']], choice.tune, v => { choice.tune = v; });
+  chips('sizes', [['short', 'Short'], ['usual', 'Usual'], ['long', 'Long']].map(([k, name]) => [k, name, long?.[k] ? Math.round(long[k]) + ' s' : '', long && long[k] == null]), choice.size, v => { choice.size = v; });
+  const same = choice.tune === had.tune && choice.size === had.size, now = had.tune == null ? '' : `This one has ${had.tune ? TUNES[had.tune].toLowerCase() : 'no'} music${had.size === 'usual' ? '' : ` and is ${had.size}`}.`;
+  const not = long && ['short', 'long'].filter(k => long[k] == null).map(k => k + 'er').join(' or ');
+  $('versionNote').textContent = [same ? 'That’s what this one has. Change something to make another.' : now, not && `Your video is too short for a ${not} one.`, !moments && 'The app didn’t keep its notes on this video, so it looks at it again first. That takes longer.'].filter(Boolean).join(' ');
+  $('versionGo').disabled = same;
+}
+$('again').onclick = async () => {
+  if (extra) return toast('Another clip is being made. Try again when it’s done.');
+  const { t, i } = open, it = t.items[i], moments = await momentsOf(t.id);
+  if (open?.t !== t || t.items[open.i] !== it) return;
+  // The first version, or one made without music, says so. One from before this could be chosen doesn't.
+  const had = { tune: it.tune, size: it.size || 'usual' };
+  choice = { t, had, moments, after: it.name, size: had.size, tune: off.has('music') && had.tune !== '' ? '' : OTHER[had.tune] || 'playful' };
+  drawVersion(); quiet(); $('version').showModal();
+};
+$('versionNo').onclick = () => $('version').close();
+$('versionGo').onclick = () => {
+  $('version').close(); const { t, had, after, tune, size } = choice;
+  askExtra({ id: t.id, after, kind: 'highlight', name: 'new version', doing: 'Making another version', tune, size, had });
+};
+$('version').onclose = () => { if (screen === 'take' && playing()?.loop) play(playing()); };
+
 $('share').onclick = () => App.share(open.t.id, (picked || [open.t.items[open.i]]).map(i => i.name).join(','));
 $('edit').onclick = () => { quiet(); App.edit(open.t.id, (picked || [open.t.items[open.i]])[0].name); };
 /** Takes whose items are being copied to the gallery, so they can't be deleted halfway. */
@@ -513,7 +658,7 @@ async function removeTakes(takes) {
   const [t] = takes, one = takes.length === 1, lost = takes.filter(t => unsaved(t) || wide(t)).length;
   const warning = !lost ? 'Anything you saved to your gallery stays there.' : one ? gone(unsaved(t), wide(t))
     : lost === 1 ? 'One has a recording that isn’t in your gallery, so it will be gone for good.' : `${lost === takes.length ? 'They' : lost} have recordings that aren’t in your gallery, so those will be gone for good.`;
-  if (await confirm(`Delete ${one ? `“${t.title || when(t.created)}”` : `these ${takes.length} takes`}? ${warning}`, 'Keep', 'Delete')) { for (const t of takes) App.remove(t.id); show('home'); }
+  if (await confirm(`Delete ${one ? `“${t.title || when(t.created)}”` : `these ${takes.length} takes`}? ${warning}`, 'Keep', 'Delete')) { for (const t of takes) { dropExtra(t.id); App.remove(t.id); } show('home'); }
 }
 $('bin').onclick = () => removeTakes([open.t]);
 $('ask').querySelectorAll('button').forEach(b => b.onclick = () => answer?.(b.value === 'yes'));

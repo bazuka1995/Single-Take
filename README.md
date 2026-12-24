@@ -19,13 +19,14 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 - **Boomerang**, **reverse**, and **slow motion** around the peak of the action. At 30 fps the app makes the missing frames itself; 60 fps video still gives the best slow motion.
 - **Fast forward** (5 seconds or more): the whole video at 3× or more, slowing down for the best moment when there is someone in it.
 - **When little happens** in a video of 5 seconds or more, you only get a photo or two and the fast forward, or a few more if you looked around. A setting turns that off.
-- **Your picks**: open the original video, stop where you like and tap *Keep this frame*.
+- **Your picks**: open the original video, stop where you like and tap *Keep this frame*. *Slow motion* and *Boomerang* beside it make a clip around that moment.
+- **Other versions of the highlights**: tap *Make another version* under them for calm, playful, bright or lively music, or none, and a shorter or longer cut. The first one stays until you delete it. Takes made before this was possible have their video looked at again first, which takes longer.
 
 The button at the top of the home screen opens the settings: what to make, music, and whether recordings stop after 15, 30 or 60 seconds. The longer it is, the longer a take takes and the more room it needs: 60 seconds of 4K with both lenses takes about 1.3 GB, copies in the gallery included, and needs about 2.2 GB free to start. If the phone gets too hot while filming, the recording stops early and is kept. *Edit* opens a photo or clip in an editing app. On the home screen, a long press on a take ticks it: tap others to add them, or *Select all*, then *Delete*. In a take, *Select* or a long press picks several items to share, save or delete.
 
 Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
 
-**Free up space** in the settings removes the app's own copies of recordings that are still in the gallery. It checks first, and asks. Photos and clips stay, but those takes can no longer show the original or keep frames from it. Videos you chose or shared in stay, unless you saved them to the gallery from here.
+**Free up space** in the settings removes the app's own copies of recordings that are still in the gallery. It checks first, and asks. Photos and clips stay, but those takes can no longer show the original, keep frames from it, or make more clips or other versions of the highlights. Videos you chose or shared in stay, unless you saved them to the gallery from here.
 
 You can leave the app or lock the phone while it works: a notification shows how far it is, and tells you when it's ready. Gemini Nano only works with the app on screen, so it makes its choice when you come back. Swiping the app away stops it. If that happens, the take is marked *Not finished*: open it and tap *Try again*.
 

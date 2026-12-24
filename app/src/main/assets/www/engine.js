@@ -4,6 +4,7 @@ import { Human } from './lib/human.esm.js';
 import * as finder from './detect.js';
 import { between } from './between.js';
 import { compose, styleFor, beatOf } from './music.js';
+export { TUNES } from './music.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const even = v => Math.max(2, Math.round(v / 2) * 2);
@@ -549,6 +550,9 @@ async function encode(w, h, fps, draw, audio) {
   throw last || new Error('No video encoder');
 }
 let filmed = null;
+/** Hears how far a single clip is: `tell` gets the share of its frames that are done, once the clip has said how many there will be. */
+let counting = null;
+const expect = n => { if (counting) counting.of = n; };
 async function encodeAs(kind, w, h, fps, draw, audio) {
   const c = canvas(w, h), ctx = c.getContext('2d', { alpha: false });
   const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
@@ -568,7 +572,7 @@ async function encodeAs(kind, w, h, fps, draw, audio) {
     // Drawing is what's left of the wait for each frame. The graphics chip may do some of it later, and then it counts as encoding.
     let n = 0, poster = null, at = performance.now(); waited = 0;
     const drawn = () => { spend('drawing', at + waited); waited = 0; };
-    for await (const _ of draw(ctx, w, h)) { drawn(); await rest(); if (!n) poster = await thumb(c); at = performance.now(); await v.add(n / fps, 1 / fps); n++; at = spend('encoding', at); }
+    for await (const _ of draw(ctx, w, h)) { drawn(); await rest(); if (!n) poster = await thumb(c); at = performance.now(); await v.add(n / fps, 1 / fps); n++; at = spend('encoding', at); if (counting?.of) counting.tell(Math.min(1, n / counting.of)); }
     drawn(); at = performance.now(); v.close(); await sound;
     if (!n) throw new Error('No frames');
     await output.finalize(); spend('finishing clips', at);
@@ -591,13 +595,21 @@ export function busiest(frames, len, avoid = []) {
   return best;
 }
 
+/** The stretch of the given length with a chosen moment in the middle, or as near to that as the ends of the video allow. */
+export function stretchAt(at, len, start, end) {
+  const a = clamp(at - len / 2, start, Math.max(start, end - len));
+  return { a, b: Math.min(end, a + len) };
+}
+/** Around `at` if a moment was chosen, else the most eventful stretch. */
+const stretch = (src, A, len, at) => at == null ? busiest(A.frames, len) : stretchAt(at, len, src.start, src.end);
+
 /** Two seconds at double speed, forwards and back, twice. */
-async function boomerang(src, A) {
-  const s = busiest(A.frames, Math.min(2, src.duration)), fps = 30, n = Math.max(4, Math.round((s.b - s.a) / 2 * fps));
+async function boomerang(src, A, at = null) {
+  const s = stretch(src, A, Math.min(2, src.duration), at), fps = 30, n = Math.max(4, Math.round((s.b - s.a) / 2 * fps));
   // These frames are all held in memory to play backwards, so they're kept to about 720p.
   const sink = sinkFor(src, 1280, 0, true), hold = [];
   for await (const g of sink.canvasesAtTimestamps(Array.from({ length: n }, (_, i) => Math.min(s.a + 2 * i / fps, src.end - 0.01)))) if (g) hold.push(g.canvas);
-  const loop = [...hold, ...hold.slice(1, -1).reverse()];
+  const loop = [...hold, ...hold.slice(1, -1).reverse()]; expect(2 * loop.length + 1);
   return encode(sink.w, sink.h, fps, async function* (ctx) {
     for (let r = 0; r < 2; r++) for (const f of loop) { ctx.drawImage(f, 0, 0); yield; }
     ctx.drawImage(hold[0], 0, 0); yield;
@@ -686,11 +698,11 @@ export function tooLong(took, left, most) {
  * Normal speed, slowing down for the peak. The frames a slow part lacks are made (between.js). Where that can't be done it
  * blends if little has moved, since blending fast movement shows it twice, and else shows the real frame a bit longer.
  */
-async function slowMotion(src, A, longest) {
-  const s = busiest(A.frames, Math.min(1.2, src.duration)), from = Math.max(src.start, s.a - 0.9), to = Math.min(src.end, s.b + 0.9), times = [];
+async function slowMotion(src, A, longest, at = null) {
+  const s = stretch(src, A, Math.min(1.2, src.duration), at), from = Math.max(src.start, s.a - 0.9), to = Math.min(src.end, s.b + 0.9), times = [];
   for await (const p of new MB.EncodedPacketSink(src.video).packets(undefined, undefined, { metadataOnly: true })) if (p.timestamp >= from && p.timestamp < to) times.push(p.timestamp);
   if (times.length < 2) throw new Error('No frames');
-  const { T, fps, plan } = slowPlan(times, s.a, s.b), sink = sinkFor(src, longest, 3, true);
+  const { T, fps, plan } = slowPlan(times, s.a, s.b), sink = sinkFor(src, longest, 3, true); expect(plan.length);
   return encode(sink.w, sink.h, fps, async function* (ctx) {
     const frames = sink.canvases(T[0], to), pull = async () => (await frames.next()).value, took = [];
     let now = null, next = await pull(), maker = null, left = plan.filter(p => p.mix).length, made = 0;
@@ -744,30 +756,62 @@ const TRANSITIONS = [
   (x, old, w, h, k) => { const z = 1 + 0.35 * k; x.globalAlpha = 1 - k; x.drawImage(old, (w - w * z) / 2, (h - h * z) / 2, w * z, h * z); x.globalAlpha = 1; },
 ];
 
-/**
- * The best few moments with the best photos between them, cut on the beat, with a slow push in on each and a film look. With a wide
- * video too, it opens on that, and a later moment starts wide and then cuts in close without a break.
- */
-async function highlights(src, A, longest, shots, wantMusic, W) {
-  const amount = A.frames.reduce((n, f) => n + f.move.amount, 0) / A.frames.length, style = styleFor(amount), beat = beatOf(style), fps = 30;
-  const len = Math.max(2, Math.round(clamp(src.duration / 6, 1, 1.8) / beat)) * beat, clips = [], parts = [];
-  while (clips.length < 4) { const s = busiest(A.frames, len, clips); if (!s) break; clips.push({ a: s.a, b: Math.min(s.b, src.end) }); }
-  const photos = shots.slice(0, 3); let nth = 0;
+/** What goes into each length of the highlights: how many moments at most, how long each is against the usual, and how many photos at most. */
+const SIZES = { short: [3, 0.7, 2], usual: [4, 1, 3], long: [8, 1, 5] };
+/** Which moments and photos, in order, and when each comes. Everything lasts a whole number of beats. */
+export function cutPlan(frames, duration, end, beat, shots, size = 'usual') {
+  const [many, share, pics] = SIZES[size], fps = 30, len = Math.max(2, Math.round(share * clamp(duration / 6, 1, 1.8) / beat)) * beat, clips = [], parts = [];
+  // A few seconds hardly hold more than three moments anyway, so then a short one has two.
+  const wanted = size === 'short' && duration < 8 ? 2 : many;
+  while (clips.length < wanted) { const s = busiest(frames, len, clips); if (!s) break; clips.push({ a: s.a, b: Math.min(s.b, end) }); }
+  const photos = shots.slice(0, pics); let nth = 0;
   for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { c.nth = nth++; parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
   // Times are rounded to whole frames so the sound stays with the picture.
   let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
+  return { parts, total, len, nth };
+}
+/** How many seconds each length would be with this tune, or null where it wouldn't really differ from the usual. */
+export function lengths(m, tune, photos) {
+  const all = {}, shots = Array(photos).fill({});
+  for (const k in SIZES) all[k] = cutPlan(m.frames, m.end - m.start, m.end, beatOf(tune || m.style), shots, k).total;
+  if (all.short > 0.8 * all.usual) all.short = null;
+  if (all.long < 1.2 * all.usual) all.long = null;
+  return all;
+}
+/** Which tune suits a video, by how much the picture changes. */
+const styleOf = frames => styleFor(frames.reduce((n, f) => n + f.move.amount, 0) / frames.length);
+/** The little of the analysis that the highlights need, as text, so another version doesn't have to look at the whole video again. */
+export function noteMoments(A, { start, end }) {
+  const r = v => +v.toFixed(4); // Not the times: evenly spaced, a rounded one can fall just outside a stretch.
+  return JSON.stringify({ v: 1, start, end, style: styleOf(A.frames), frames: A.frames.map(f => { const s = subjectOf(f); return [f.t, ...[f.action, f.move.amount, ...s ? [s.x, s.y, s.w, s.h] : []].map(r)]; }) });
+}
+/** What `noteMoments` wrote, as far as the highlights go. Gives null if it can't be used. */
+export function readMoments(text) {
+  try {
+    const m = JSON.parse(text); if (m.v !== 1 || !m.frames.length || !(m.end > m.start)) return null;
+    beatOf(m.style);
+    return { ...m, frames: m.frames.map(([t, action, amount, x, y, w, h]) => ({ t, action, move: { amount, x: 0.5, y: 0.5 }, faces: [], objects: [], about: w == null ? null : { x, y, w, h } })) };
+  } catch { return null; }
+}
+
+/**
+ * The best few moments with the best photos between them, cut on the beat, with a slow push in on each and a film look. With a wide
+ * video too, it opens on that, and a later moment starts wide and then cuts in close without a break. `tune` is the music, '' for none.
+ */
+async function highlights(src, A, longest, shots, tune, W, size = 'usual') {
+  const beat = beatOf(tune || A.style || styleOf(A.frames)), fps = 30, { parts, total, len, nth } = cutPlan(A.frames, src.duration, src.end, beat, shots, size); expect(parts.reduce((n, p) => n + p.n, 0));
   // How many frames of each moment come from the wide video. The cut comes on a beat.
   for (const p of parts) {
     const n = !W || p.shot ? 0 : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
     p.wide = n && W.has(p.a, p.a + (n - 1) / fps) ? n : 0;
   }
   const share = W && wideShare([], W.width, W.height), wideSink = W && sinkFor(W, longest / share, 3);
-  const sink = sinkFor(src, longest, 3, true), soundAt = performance.now(), sound = await soundOf(src, parts, total, wantMusic ? style : null).catch(e => { console.warn('sound', e); return null; }); spend('sound', soundAt);
+  const sink = sinkFor(src, longest, 3, true), soundAt = performance.now(), sound = await soundOf(src, parts, total, tune || null).catch(e => { console.warn('sound', e); return null; }); spend('sound', soundAt);
   const old = canvas(sink.w, sink.h), oldCtx = old.getContext('2d');
   return encode(sink.w, sink.h, fps, async function* (ctx, w, h) {
     for (const [pi, p] of parts.entries()) {
       const f = p.shot?.f || A.frames.reduce((x, y) => Math.abs(y.t - p.a) < Math.abs(x.t - p.a) ? y : x);
-      const s = subjectOf(f) || { x: 0.4, y: 0.4, w: 0.2, h: 0.2 }, cx = clamp(s.x + s.w / 2), cy = clamp(s.y + s.h / 2);
+      const s = f.about || subjectOf(f) || { x: 0.4, y: 0.4, w: 0.2, h: 0.2 }, cx = clamp(s.x + s.w / 2), cy = clamp(s.y + s.h / 2);
       if (pi) oldCtx.drawImage(ctx.canvas, 0, 0);
       const still = p.shot && await createImageBitmap(p.shot.blob, { resizeWidth: Math.round(w * 1.1), resizeQuality: 'high' });
       const show = (img, i, wide) => {
@@ -856,7 +900,7 @@ export function applyVerdict(shots, v) {
  * there is one: { get, shift }, where `get` gives its blob.
  */
 export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, wide = null, taken = null, progress = () => {} }) {
-  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
+  await rest(); counting = null; filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
   const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
   const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
@@ -869,7 +913,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   console.log(`${A.frames.length} frames, ${A.frames.filter(f => f.faces.length).length} with faces, ${best.length} chosen, ${Math.round(src.fps)} fps, ${src.width}x${src.height}${src.hdr ? ' HDR' : ''}`);
   const jobs = [], job = (label, fn, kind) => { if (!skip.includes(kind)) jobs.push([label, fn]); };
   const photo = async (kind, title, c, extra) => emit({ kind, title, type: 'photo', width: c.width, height: c.height, blob: await toBlob(c), thumb: await thumb(c), ...extra });
-  const clip = (kind, title, r) => emit({ kind, title, type: 'video', blob: r.blob, thumb: r.poster });
+  const clip = (kind, title, r, extra) => emit({ kind, title, type: 'video', blob: r.blob, thumb: r.poster, ...extra });
 
   // 13 frames of the reverse take no more memory than a 2 s boomerang does. Without one, or with a shorter one, it holds fewer.
   const most = calm || skip.includes('boomerang') || src.duration < 2 ? 10 : 13;
@@ -917,7 +961,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
       for (let i = 0; i < looks.length && i < shots.length; i++) await opened(shots[i], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
     }, 'filter');
     job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
-    if (src.duration >= 5) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music, W)), 'highlight');
+    if (src.duration >= 5) job('Cutting a highlight clip', async () => { const tune = music ? styleOf(A.frames) : ''; await clip('highlight', 'Highlights', await highlights(src, A, longest, shots, tune, W), { tune }); }, 'highlight');
     job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
     job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest, most)), 'reverse');
     if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
@@ -932,7 +976,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
     done += weight(j); await breathe(); await rest();
   }
   progress(1, 'Done');
-  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, fps: src.fps, quiet: A.quiet, calm, analysis: A };
+  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, fps: src.fps, quiet: A.quiet, calm, analysis: A, moments: noteMoments(A, src) };
 }
 
 /** One frame of the video as a full-size photo. */
@@ -942,4 +986,29 @@ export async function grab(blob, time) {
   const img = canvas(src.width, src.height);
   try { sample.draw(img.getContext('2d'), 0, 0, img.width, img.height); } finally { sample.close(); }
   return { blob: await toBlob(img), thumb: await thumb(img) };
+}
+
+/**
+ * One more clip for a take that's done. `kind` is 'slow' or 'boomerang', around the time `at`, or 'highlight': another version of that, with this
+ * `tune` ('' for none) and `size`. `shots` are the photos for it and `moments` what `readMoments` gave; without that the video is looked at again
+ * and `remember` gets the text to keep. `had` is the tune and size of the version it comes from. Fails with 'stopped' after stop().
+ */
+export async function makeClip(blob, { kind, at = 0, tune = '', size = 'usual', had = {}, shots = [], moments = null, remember = async () => {}, light = false, wide = null, taken = null, progress = () => {} }) {
+  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
+  const src = await open(blob), longest = light ? 1280 : 1920;
+  let from = 0.03, told = -1; const tell = p => { const all = from + (1 - from) * p; if (all - told > 0.01) progress(told = all); };
+  try {
+    if (kind !== 'highlight') { counting = { tell }; const r = await (kind === 'slow' ? slowMotion(src, null, longest, at) : boomerang(src, null, at)); return { blob: r.blob, thumb: r.poster }; }
+    let A = moments;
+    if (!A) {
+      const text = noteMoments(await analyse(src, p => { if (p - told > 0.01) progress(0.03 + 0.67 * (told = p), 'Looking at your video again'); }), src);
+      await remember(text); A = readMoments(text); from = 0.7; told = -1; await rest();
+    }
+    // Making the same again, or nearly, helps nobody. With other music it's still worth it, at the usual length.
+    const long = lengths(A, tune, shots.length), fits = long[size] != null, note = `Your video is too short for a ${size === 'long' ? 'longer' : 'shorter'} version`;
+    if (!fits && tune === had.tune) throw new Error(note + '.');
+    const W = wide && !light ? await openWide(wide) : null, nobody = { faces: [], objects: [], move: { amount: 0 } };
+    counting = { tell }; const r = await highlights(src, A, longest, shots.map(blob => ({ blob, f: nobody })), tune, W, fits ? size : 'usual');
+    return { blob: r.blob, thumb: r.poster, size: fits ? size : 'usual', note: fits ? '' : note + ', so it’s the usual length' };
+  } finally { counting = null; }
 }
