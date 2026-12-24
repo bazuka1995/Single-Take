@@ -87,6 +87,8 @@ class LensActivity : ComponentActivity() {
 
     private val manager by lazy { getSystemService(CameraManager::class.java) }
     private lateinit var lenses: Lenses
+    /** Kept, so the screen never waits for the camera service. */
+    private val sensorTurn by lazy { manager.getCameraCharacteristics(lenses.camera)[CameraCharacteristics.SENSOR_ORIENTATION] ?: 90 }
     private val cameraThread = HandlerThread("camera").apply { start() }
     private val work = Handler(cameraThread.looper)
     private val encoderThread = HandlerThread("encoders").apply { start() }
@@ -157,7 +159,7 @@ class LensActivity : ComponentActivity() {
             /** The picture as big as it fits, in the shape the camera gives. */
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
                 val w = r - l; val h = b - t
-                val turned = (manager.getCameraCharacteristics(lenses.camera)[CameraCharacteristics.SENSOR_ORIENTATION] ?: 90) + screenTurn()
+                val turned = sensorTurn + screenTurn()
                 val shape = if (turned % 180 != 0) 9f / 16 else 16f / 9
                 val pw = minOf(w, (h * shape).toInt()); val ph = (pw / shape).toInt()
                 picture.measure(View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ph, View.MeasureSpec.EXACTLY))
@@ -353,7 +355,7 @@ class LensActivity : ComponentActivity() {
     /** How far to turn the picture so it's upright the way the phone is held now, even with auto-rotate off. */
     private fun turn(): Int {
         val held = if (tilt >= 0) (tilt + 45) / 90 * 90 else (360 - screenTurn())
-        return ((about(null)[CameraCharacteristics.SENSOR_ORIENTATION] ?: 90) + held) % 360
+        return (sensorTurn + held) % 360
     }
 
     private fun record() {

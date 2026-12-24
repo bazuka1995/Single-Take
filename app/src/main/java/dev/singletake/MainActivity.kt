@@ -81,8 +81,9 @@ class MainActivity : ComponentActivity() {
     private var copies = 0
     private var handed = false
     private var shown = false
-    /** The two-lens camera is open. What it recorded comes back as a result, so it isn't to be asked about as well. */
+    /** The two-lens camera is open. What it recorded comes back as a result, so it isn't to be asked about as well. Nothing is made meanwhile. */
     private var filming = false
+        set(on) { field = on; send("filming", JSONObject().put("on", on)) }
     /** Leftover recordings weren't asked about, because the camera was open. */
     private var skipped = false
     /** Which button is waiting for the camera to be allowed: "record" or "both". */
@@ -404,6 +405,7 @@ class MainActivity : ComponentActivity() {
             if (view === web) {
                 val id = working; working = ""; handed = false
                 startPage()
+                filming = filming // The new page doesn't know.
                 keepGoing()
                 if (id != "" && !shown) Work.ended(this@MainActivity, id, "That take was too much for your phone")
                 send("crashed", JSONObject().put("id", id))

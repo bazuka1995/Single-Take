@@ -1,4 +1,4 @@
-import { makeTake, stop, grab, JUDGE_PROMPT, readVerdict, loadAI } from './engine.js';
+import { makeTake, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, loadAI } from './engine.js';
 const $ = id => document.getElementById(id);
 const App = window.App;
 
@@ -15,6 +15,7 @@ window.fromApp = (event, d) => {
   if (event === 'crashed') crashed(d.id);
   if (event === 'nanoProgress') showNano(d);
   if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && t.id !== job?.id) openTake(t); }
+  if (event === 'filming') pauseMaking(d.on);
   if (event === 'hidden') { away = true; quiet(); }
   if (event === 'shown') { away = false; checkNano().then(askLater); if (screen === 'work') play($('source')); if (screen === 'take') play(playing()); }
 };
@@ -212,7 +213,7 @@ async function work(front) {
   App.working(id); $('arrivals').replaceChildren(); $('stop').disabled = false; stop(false); progress(0.01, 'Opening your video'); showNow();
   if (front) show('work');
   try {
-    writeMeta(job);
+    writeMeta(job); await rest();
     const blob = await (await fetch(url(id, original.name))).blob();
     $('source').src = src = URL.createObjectURL(blob); if (screen === 'work') play($('source'));
     // Nano may still be starting up, or may have arrived since. Don't wait long for it.

@@ -71,6 +71,8 @@ Not tested anywhere, so suspect these first:
 - **Nano can't run off screen**: Android blocks it, service or not. Such a take is marked `later`, and `askLater` asks when
   the app is next on screen. It only reorders the best shots then; nothing is deleted, as some may have been saved.
 - **Nano is optional everywhere**: 30 s limit, and any odd reply is ignored in favour of our own scoring.
+- **Making pauses while the two-lens camera is open** (`pauseMaking`, `rest`): both need the video hardware, and on the emulator the
+  app was killed mid-recording when they ran together. A recording cut off like that can't be read, so it's lost.
 - Boomerang frames are all held in memory, so they stay at about 720p.
 
 ## Known limits

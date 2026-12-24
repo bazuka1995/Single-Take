@@ -95,3 +95,6 @@ for how in back icon; do
   [ "$(gallery)" -eq $((BEFORE + 2)) ] || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
 done
 adb logcat -d -s SingleTake AndroidRuntime:E | tail -30
+# Making the first of these waited while the camera was open, and has to have gone on since.
+for i in $(seq 1 40); do N=$(adb shell run-as $P sh -c '"cat files/takes/*/take.json"' 2>/dev/null | grep -o '"done":true' | wc -l); [ "$N" -ge 2 ] && break; sleep 10; done
+echo "Takes finished: $N"; [ "$N" -ge 2 ] || { echo "Missing: a take that goes on after filming"; exit 1; }

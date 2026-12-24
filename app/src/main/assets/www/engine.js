@@ -14,6 +14,14 @@ let stopping = false;
 /** Ends the take being made as soon as it can: makeTake then fails with 'stopped'. Call stop(false) before each take. */
 export const stop = (on = true) => { stopping = on; };
 const check = () => { if (stopping) throw new Error('stopped'); };
+let gate = null, release = null;
+/** Pauses the making, while something else needs the phone's video hardware, and lets it go on again. */
+export const pauseMaking = on => {
+  if (on && !gate) gate = new Promise(r => { release = r; });
+  if (!on && gate) { gate = null; release(); }
+};
+/** Waits out a pause. Fails if the take was stopped. */
+export const rest = async () => { while (gate) await gate; check(); };
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.height)), c = canvas(img.width * k, img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return toBlob(c, 0.82); };
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
@@ -160,7 +168,7 @@ export async function analyse(src, tick = () => {}) {
       prev = m;
     }
     tick(++i / count);
-    await breathe(); check();
+    await breathe(); await rest();
   }
   if (!frames.length) throw new Error("Couldn't read any frames from that video.");
   if (frames[1]) frames[0].move = frames[1].move;
@@ -368,7 +376,7 @@ async function encodeAs(kind, w, h, fps, draw, audio) {
     const sound = a ? a.add(audio).then(() => a.close()) : null;
     sound?.catch(() => {});
     let n = 0, poster = null;
-    for await (const _ of draw(ctx, w, h)) { check(); if (!n) poster = await thumb(c); await v.add(n / fps, 1 / fps); n++; }
+    for await (const _ of draw(ctx, w, h)) { await rest(); if (!n) poster = await thumb(c); await v.add(n / fps, 1 / fps); n++; }
     v.close(); await sound;
     if (!n) throw new Error('No frames');
     await output.finalize();
@@ -539,7 +547,7 @@ export function applyVerdict(shots, v) {
  * too much for the phone the first time. `skip` lists kinds not to make.
  */
 export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, taken = null, progress = () => {} }) {
-  check(); filmed = taken ? new Date(taken) : null;
+  await rest(); filmed = taken ? new Date(taken) : null;
   const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
   progress(0.02, src.duration > 120 ? 'Watching your video. It’s a long one, so this takes a while' : 'Watching your video');
@@ -562,7 +570,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
       try { sample.draw(img.getContext('2d'), 0, 0, img.width, img.height); } finally { sample.close(); }
       if (judge) { const k = 640 / Math.max(img.width, img.height), c = canvas(img.width * k, img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); small.push(c.toDataURL('image/jpeg', 0.85)); }
       shots.push({ f, blob: await toBlob(img), thumb: await thumb(img), w: img.width, h: img.height });
-      img.width = img.height = 0; await breathe(); check();
+      img.width = img.height = 0; await breathe(); await rest();
     }
     if (!shots.length) throw new Error('No frames');
     if (judge) {
@@ -596,7 +604,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   for (const j of jobs) {
     progress(0.5 + 0.5 * done / total, j[0]);
     try { await j[1](); } catch (e) { if (ENDS.has(e?.message)) throw e; console.warn(j[0], e); failed.push(j[0] + ': ' + (e?.message || e)); }
-    done += weight(j); await breathe(); check();
+    done += weight(j); await breathe(); await rest();
   }
   progress(1, 'Done');
   return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, analysis: A };
