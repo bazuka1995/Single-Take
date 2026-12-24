@@ -41,6 +41,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -80,7 +81,7 @@ class Lenses(val camera: String, val normal: String?, val wide: String?) {
  * recording, and the wide one in files/lenses under the same name. The result's "file" is that name.
  */
 class LensActivity : ComponentActivity() {
-    private class Plan(val size: Size, val fps: Int, val steady: Boolean, val shared: Boolean) {
+    private class Plan(val size: Size, val fps: Int, val steady: Int, val shared: Boolean) {
         override fun toString() = "$size $fps fps, steady $steady, ${if (shared) "shared" else "own"} preview"
     }
 
@@ -123,6 +124,7 @@ class LensActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
+        tidy(this)
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         // For the emulator, which has no second lens: one camera into both files.
         val found = if (debug && intent.getBooleanExtra("pretend", false)) Lenses(manager.cameraIdList[0], null, null) else Lenses.find(this)
@@ -130,6 +132,9 @@ class LensActivity : ComponentActivity() {
         lenses = found
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         build()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (recording || ending) stop() else finish() }
+        })
     }
 
     // ---------- The screen ----------
@@ -163,7 +168,7 @@ class LensActivity : ComponentActivity() {
         button = View(this).apply { contentDescription = "Record"; isEnabled = false; alpha = 0.4f; setOnClickListener { if (recording) stop() else record() } }
         look(false)
         close = chip("Close") { finish() }
-        quality = chip("4K") { fast = !fast; quality.text = if (fast) "1080p 60" else "4K"; restart() }.apply { contentDescription = "Quality" }
+        quality = chip("4K") { fast = !fast; quality.text = if (fast) "1080p 60" else "4K"; quality.contentDescription = "Quality, ${quality.text}"; restart() }.apply { contentDescription = "Quality, 4K" }
         steadyChip = chip("Steady on") { steady = !steady; steadyChip.text = if (steady) "Steady on" else "Steady off"; restart() }
         val top = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8))
@@ -243,7 +248,7 @@ class LensActivity : ComponentActivity() {
             val mine = ++round
             shut()
             val sizes = listOf(Size(3840, 2160) to 30, Size(1920, 1080) to 60, Size(1920, 1080) to 30, Size(1280, 720) to 30).drop(if (fast) 1 else 0)
-            val plans = sizes.flatMap { (size, fps) -> (if (steady) listOf(true, false) else listOf(false)).flatMap { s -> listOf(false, true).map { Plan(size, fps, s, it) } } }
+            val plans = sizes.flatMap { (size, fps) -> (if (steady) stabilisers() + OFF else listOf(OFF)).flatMap { s -> listOf(false, true).map { Plan(size, fps, s, it) } } }
                 // 60 isn't what someone who asked for 4K wants next.
                 .filter { fast || it.fps == 30 }.filter { fits(it) }
             open(mine, plans)
@@ -257,14 +262,14 @@ class LensActivity : ComponentActivity() {
         val c = about(id); val map = c[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]
         map?.getOutputSizes(android.media.MediaCodec::class.java)?.contains(p.size) == true && rate(p.fps) != null &&
             map.getOutputMinFrameDuration(android.media.MediaCodec::class.java, p.size) <= 1_010_000_000L / p.fps
-    } && (!p.steady || stabiliser() != null)
+    }
 
     private fun rate(fps: Int) = about(null)[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]?.filter { it.upper == fps }?.maxByOrNull { it.lower }
 
-    /** Steadies the recording and the preview alike where the phone can, else only the recording. */
-    private fun stabiliser(): Int? {
-        val modes = about(null)[CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES] ?: return null
-        return listOf(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON).firstOrNull { it in modes }
+    /** Best first: steadying the recording and the preview alike, then only the recording. */
+    private fun stabilisers(): List<Int> {
+        val modes = about(null)[CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES] ?: return emptyList()
+        return listOf(CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON).filter { it in modes }
     }
 
     @SuppressLint("MissingPermission") // Checked in onCreate.
@@ -272,15 +277,16 @@ class LensActivity : ComponentActivity() {
         try {
             manager.openCamera(lenses.camera, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) { if (mine != round) camera.close() else { device = camera; setUp(mine, camera, plans) } }
-                override fun onDisconnected(camera: CameraDevice) = gone(camera, "Another app is using the camera")
-                override fun onError(camera: CameraDevice, error: Int) { Log.w("SingleTake", "camera error $error"); gone(camera, "The camera stopped. Close this and try again") }
+                override fun onDisconnected(camera: CameraDevice) = gone(mine, camera, "Another app is using the camera")
+                override fun onError(camera: CameraDevice, error: Int) { Log.w("SingleTake", "camera error $error"); gone(mine, camera, "The camera stopped. Close this and try again") }
             }, work)
         } catch (e: Exception) { Log.w("SingleTake", "camera", e); say("The camera didn't open") }
     }
 
-    private fun gone(camera: CameraDevice, why: String) {
+    private fun gone(mine: Int, camera: CameraDevice, why: String) {
         camera.close()
-        if (camera !== device) return
+        // It can also fail before it has opened.
+        if (camera !== device && (device != null || mine != round)) return
         device = null; session = null
         if (recording) runOnUiThread { stop() } else { round++; shut(); say(why) }
     }
@@ -302,7 +308,7 @@ class LensActivity : ComponentActivity() {
         try {
             val folder = File(filesDir, "lenses").apply { mkdirs() }
             name = "recording-${System.currentTimeMillis()}.mp4"
-            val r = TwinRecorder(listOf(File(folder, "$name.normal.part"), File(folder, "$name.wide.part")), p.size.width, p.size.height, p.fps, encoders).also { recorder = it }
+            val r = TwinRecorder(listOf(File(folder, "$name.normal.part"), File(folder, "$name.wide.part")), p.size.width, p.size.height, p.fps, encoders) { runOnUiThread { stop() } }.also { recorder = it }
             fun output(surface: Surface, lens: String?) = OutputConfiguration(surface).apply { lens?.let { setPhysicalCameraId(it) } }
             val normal = output(r.surfaces[0], lenses.normal); val wide = output(r.surfaces[1], lenses.wide)
             val outputs = if (p.shared) listOf(normal.apply { enableSurfaceSharing(); addSurface(screen) }, wide) else listOf(output(screen, lenses.normal), normal, wide)
@@ -324,12 +330,13 @@ class LensActivity : ComponentActivity() {
         } catch (e: Exception) { next(e) }
     }
 
-    private fun ready(p: Plan) = (if (p.size.width == 3840) "4K" else "${p.size.height}p") + " ${p.fps} fps" + (if (steady && !p.steady) ", not steadied" else "") + ". The wide-angle lens records too"
+    private fun ready(p: Plan) = (if (p.size.width == 3840) "4K" else "${p.size.height}p") + " ${p.fps} fps" + (if (steady && p.steady == OFF) ", not steadied" else "") + ". The wide-angle lens records too" +
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "" else ". No sound: the microphone isn't allowed"
 
     private fun request(camera: CameraDevice, p: Plan, targets: List<Surface>) = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
         targets.forEach(::addTarget)
         set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, rate(p.fps) ?: Range(p.fps, p.fps))
-        set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, if (p.steady) stabiliser() else CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+        set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, p.steady)
         if (about(null)[CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES]?.contains(CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true)
             set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
     }.build()
@@ -353,6 +360,7 @@ class LensActivity : ComponentActivity() {
         if (recording || ending) return
         if (filesDir.usableSpace < 600_000_000) return say("Your phone is out of space")
         recording = true; button.isEnabled = false
+        status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE // Or the time is read out into the recording.
         for (c in listOf(close, quality, steadyChip)) c.visibility = View.INVISIBLE
         val turn = turn(); val sound = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         work.post {
@@ -380,6 +388,7 @@ class LensActivity : ComponentActivity() {
     private fun stop() {
         if (!recording || ending) return
         ending = true
+        status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         say("Saving")
         work.post {
             runCatching { session?.stopRepeating() }
@@ -388,18 +397,46 @@ class LensActivity : ComponentActivity() {
             // On its own thread, because the camera has to go on emptying its queue.
             thread {
                 Thread.sleep(200) // The last frames are still on their way to the encoders.
-                val whole = r?.finish() == true
+                val result = r?.finish()
                 val from = File(filesDir, "lenses"); val normal = File(from, "$name.normal.part"); val wide = File(from, "$name.wide.part")
                 // The wide one first: a file in camera counts as a whole recording.
-                val kept = whole && wide.renameTo(File(from, name)) && normal.renameTo(File(File(filesDir, "camera").apply { mkdirs() }, name))
-                if (!kept) { normal.delete(); wide.delete(); File(from, name).delete() }
+                // The normal one is kept even if the wide one didn't work.
+                if (result?.whole?.get(1) != true || !wide.renameTo(File(from, name))) wide.delete()
+                val kept = result?.whole?.get(0) == true && normal.renameTo(File(File(filesDir, "camera").apply { mkdirs() }, name))
+                if (!kept) { normal.delete(); File(from, name).delete() }
                 work.post { round++; recording = false; shut(); encoderThread.quitSafely(); if (isDestroyed) cameraThread.quitSafely() }
-                runOnUiThread { if (kept) { setResult(Activity.RESULT_OK, Intent().putExtra("file", name)); finish() } else problem() }
+                runOnUiThread {
+                    when {
+                        !kept -> problem()
+                        // Closed from outside, by a tap on a notification or the app's icon. Too late for a result.
+                        isFinishing || isDestroyed -> missed?.invoke(name, result!!.shiftUs)
+                        else -> { setResult(Activity.RESULT_OK, Intent().putExtra("file", name).putExtra("shift", result!!.shiftUs)); finish() }
+                    }
+                }
             }
         }
     }
 
     private fun problem() = runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("problem", "That recording didn't work. Try again, or use Record.")); finish() }
 
-    companion object { private const val LONGEST = 15_000L }
+    companion object {
+        private const val LONGEST = 15_000L
+        private const val OFF = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+
+        /** Where a finished recording goes when the camera screen was closed before it could answer. Main thread only. */
+        var missed: ((name: String, shiftUs: Long) -> Unit)? = null
+
+        private var tidied = false
+
+        /** Clears what a recording that was cut off left behind. Only when the app has just started, as nothing can be filming then. */
+        fun tidy(c: Context) {
+            if (tidied) return
+            tidied = true
+            val camera = File(c.filesDir, "camera")
+            // The wide one gets its name first, so this normal one is whole.
+            File(c.filesDir, "lenses").listFiles().orEmpty().filter { it.name.endsWith(".mp4") && !File(camera, it.name).exists() }
+                .forEach { camera.mkdirs(); File(it.path + ".normal.part").renameTo(File(camera, it.name)) }
+            File(c.filesDir, "lenses").listFiles().orEmpty().filter { !File(camera, it.name).exists() }.forEach { it.delete() }
+        }
+    }
 }

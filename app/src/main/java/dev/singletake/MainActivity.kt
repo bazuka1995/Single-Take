@@ -83,19 +83,23 @@ class MainActivity : ComponentActivity() {
     private var shown = false
     /** The two-lens camera is open. What it recorded comes back as a result, so it isn't to be asked about as well. */
     private var filming = false
-    /** What to do once the camera may be used. */
-    private var allowed: (() -> Unit)? = null
+    /** Leftover recordings weren't asked about, because the camera was open. */
+    private var skipped = false
+    /** Which button is waiting for the camera to be allowed: "record" or "both". */
+    private var wanted: String? = null
 
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::importVideo) }
     private val mayFilm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        val then = allowed; allowed = null
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) then?.invoke()
+        val then = wanted; wanted = null
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { if (then == "both") openLenses() else if (then == "record") openCamera() }
         else problem("Recording needs the camera. Allow it for Single Take in your phone's settings.")
     }
     private val twoLenses = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         filming = false
         val name = result.data?.getStringExtra("file")
-        if (name != null) useRecording(File(recordings, File(name).name))
+        if (name != null) useRecording(File(recordings, File(name).name), result.data!!.getLongExtra("shift", 0))
+        else if (skipped) offerRecordings()
+        skipped = false
         result.data?.getStringExtra("problem")?.let(::problem)
     }
     private val mayNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) Work.progress(this, -1, "Making your take", now = true) }
@@ -118,8 +122,11 @@ class MainActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(debug)
         capture = savedInstanceState?.getString("capture")?.let { File(recordings, it) }
         filming = savedInstanceState?.getBoolean("filming") == true
+        wanted = savedInstanceState?.getString("wanted")
+        LensActivity.tidy(this)
+        LensActivity.missed = missed
         startPage()
-        if (!filming) offerRecordings()
+        if (filming) skipped = true else offerRecordings()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 web.evaluateJavascript("window.goBack ? window.goBack() : false") { if (it != "true") moveTaskToBack(true) }
@@ -163,7 +170,7 @@ class MainActivity : ComponentActivity() {
     private fun offerRecordings() = recordings.listFiles().orEmpty().filter { it.name != capture?.name && it.name !in copying }
         .forEach { if (it.length() > 0) send("unsure", JSONObject().put("file", it.name)) else it.delete() }
 
-    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) }; outState.putBoolean("filming", filming) }
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) }; outState.putBoolean("filming", filming); outState.putString("wanted", wanted) }
 
     override fun onStart() { super.onStart(); shown = true; send("shown", JSONObject()) }
 
@@ -176,7 +183,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); take(intent) }
 
-    override fun onDestroy() { scope.cancel(); Work.stop(this); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { if (LensActivity.missed === missed) LensActivity.missed = null; scope.cancel(); Work.stop(this); web.destroy(); super.onDestroy() }
 
     /** Whether there's work that should carry on when the person leaves the app. */
     private fun keepGoing() {
@@ -221,10 +228,13 @@ class MainActivity : ComponentActivity() {
 
     private fun problem(text: String) = send("problem", JSONObject().put("text", text))
 
-    private fun useRecording(file: File) = bringIn("mp4", file) { file.inputStream() }
+    /** [shiftUs] is how much later the wide video starts, for one made with two lenses. */
+    private fun useRecording(file: File, shiftUs: Long = 0) = bringIn("mp4", file, shiftUs) { file.inputStream() }
+
+    private val missed = { name: String, shiftUs: Long -> useRecording(File(recordings, name), shiftUs) }
 
     /** Copies a video into a new take. A [recording] exists nowhere else, so it also goes to the gallery straight away. */
-    private fun bringIn(ext: String, recording: File? = null, open: () -> InputStream) {
+    private fun bringIn(ext: String, recording: File? = null, shiftUs: Long = 0, open: () -> InputStream) {
         send("opening", JSONObject())
         recording?.let { copying.add(it.name) }
         copies++; keepGoing()
@@ -238,8 +248,9 @@ class MainActivity : ComponentActivity() {
                         runCatching { takes.saveToGallery(id, item.getString("name"), take.getLong("taken")) }
                             .onSuccess { item.put("saved", true); takes.writeMeta(id, take.toString()) }
                             .onFailure { Log.w("SingleTake", "gallery", it) }
-                        pair(recording).takeIf { it.exists() }?.let { addWide(take, it) }
+                        val both = pair(recording).takeIf { it.exists() }?.let { addWide(take, it, shiftUs) } == true
                         recording.delete()
+                        if (both) saveWide(take)
                     } else if (takes.file(id, item.getString("name")).length() > MAX_BYTES) { takes.delete(id); error("too long") }
                     take
                 }
@@ -256,28 +267,42 @@ class MainActivity : ComponentActivity() {
     /** The same moment through the wide-angle lens, if the recording was made with both. */
     private fun pair(recording: File) = File(File(filesDir, "lenses"), recording.name)
 
-    /** Keeps the wide-angle recording with its take, and in the gallery like the other. */
-    private fun addWide(take: JSONObject, wide: File) {
+    /** Keeps the wide-angle recording with its take. Noted before anything slow, so it's never there without the take knowing. */
+    private fun addWide(take: JSONObject, wide: File, shiftUs: Long): Boolean {
         val id = take.getString("id")
-        if (!wide.renameTo(takes.file(id, WIDE))) return Log.w("SingleTake", "the wide video couldn't be moved").let {}
-        val saved = runCatching { takes.saveToGallery(id, WIDE, take.getLong("taken")) }.onFailure { Log.w("SingleTake", "gallery", it) }.isSuccess
-        take.put("wide", JSONObject().put("name", WIDE).put("saved", saved)); takes.writeMeta(id, take.toString())
+        if (!wide.renameTo(takes.file(id, WIDE))) { Log.w("SingleTake", "the wide video couldn't be moved"); return false }
+        take.put("wide", JSONObject().put("name", WIDE).put("saved", false).put("shift", shiftUs / 1e6)); takes.writeMeta(id, take.toString())
+        return true
     }
 
-    /** Runs [then] with the camera allowed. Having the permission in the manifest at all means even the camera app needs it. */
-    private fun withCamera(vararg also: String, then: () -> Unit) {
-        val missing = (listOf(Manifest.permission.CAMERA) + also).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (Manifest.permission.CAMERA !in missing && getPreferences(MODE_PRIVATE).getBoolean("sound", false) || missing.isEmpty()) return then()
-        if (also.isNotEmpty()) getPreferences(MODE_PRIVATE).edit().putBoolean("sound", true).apply() // Without the microphone it's silent. Ask once.
-        allowed = then; mayFilm.launch(missing.toTypedArray())
+    /** Puts the wide-angle recording in the gallery like the other. If it can't, Save all tries again. */
+    private fun saveWide(take: JSONObject) {
+        val id = take.getString("id")
+        runCatching { takes.saveToGallery(id, WIDE, take.getLong("taken")); take.getJSONObject("wide").put("saved", true); takes.writeMeta(id, take.toString()) }
+            .onFailure { Log.w("SingleTake", "gallery", it) }
     }
 
-    private fun filmBoth(pretend: Boolean = false) = withCamera(Manifest.permission.RECORD_AUDIO) {
+    /**
+     * Whether [button] can go ahead now. If not, it asks, and carries on from there once the camera is allowed; without the
+     * microphone the videos are silent. Having the permission in the manifest at all means even the camera app needs it.
+     */
+    private fun allowed(button: String, vararg needs: String): Boolean {
+        if (wanted != null) return false // Already asking.
+        val missing = needs.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) { wanted = button; mayFilm.launch(missing.toTypedArray()) }
+        return missing.isEmpty()
+    }
+
+    private fun filmBoth(pretend: Boolean = false) { if (!filming && allowed("both", Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) openLenses(pretend) }
+
+    private fun openLenses(pretend: Boolean = false) {
         filming = true
         twoLenses.launch(Intent(this, LensActivity::class.java).putExtra("pretend", pretend))
     }
 
-    private fun record() = withCamera {
+    private fun record() { if (allowed("record", Manifest.permission.CAMERA)) openCamera() }
+
+    private fun openCamera() {
         val file = File(recordings, "recording-${System.currentTimeMillis()}.mp4").apply { createNewFile() }
         capture = file
         val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
@@ -330,6 +355,7 @@ class MainActivity : ComponentActivity() {
         /** Whether to keep a recording the camera handed back without saying it was wanted. */
         @JavascriptInterface fun recording(name: String, use: Boolean) = runOnUiThread {
             val file = File(recordings, File(name).name)
+            if (file.name in copying || !file.exists()) return@runOnUiThread
             if (use) useRecording(file) else { file.delete(); pair(file).delete() }
         }
         /** Replies with the names that reached the gallery. */
@@ -381,7 +407,7 @@ class MainActivity : ComponentActivity() {
                 keepGoing()
                 if (id != "" && !shown) Work.ended(this@MainActivity, id, "That take was too much for your phone")
                 send("crashed", JSONObject().put("id", id))
-                offerRecordings()
+                if (!filming) offerRecordings()
             }
             return true
         }

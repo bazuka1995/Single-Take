@@ -316,12 +316,14 @@ async function removeItems(items) {
   const { t } = open, original = items.find(i => i.kind === 'original');
   if (original && t.done === false) return toast('The original is needed to finish this take');
   const only = original && t.camera && !original.saved, all = items.length === t.items.length;
-  if (!await confirm(only ? 'Delete these? The recording isn’t in your gallery, so it will be gone for good.' : items.length === 1 ? 'Delete this item? A copy in your gallery stays there.' : `Delete these ${items.length} items? Copies in your gallery stay there.`, 'Keep', 'Delete')) return;
+  // The wide-angle video goes with the original it was filmed beside.
+  const wide = (all || original) && t.wide, lost = wide && !wide.saved;
+  if (!await confirm(lost && !only ? 'Delete these? The wide-angle video isn’t in your gallery, so it will be gone for good.' : only ? 'Delete these? The recording isn’t in your gallery, so it will be gone for good.' : items.length === 1 ? 'Delete this item? A copy in your gallery stays there.' : `Delete these ${items.length} items? Copies in your gallery stay there.`, 'Keep', 'Delete')) return;
   if (all) { App.remove(t.id); return show('home'); }
   const at = open.i, left = t.items.filter(i => !items.includes(i)), used = new Set(left.map(i => i.thumb));
   // The list first, so a failure can't leave items with no files.
-  if (!App.writeMeta(t.id, JSON.stringify({ ...t, items: left }))) return toast('That didn’t work. Your phone may be low on space.');
-  App.removeFiles(t.id, items.flatMap(i => [i.name, used.has(i.thumb) ? null : i.thumb]).filter(Boolean).join(',')); t.items = left;
+  if (!App.writeMeta(t.id, JSON.stringify({ ...t, items: left, wide: wide ? undefined : t.wide }))) return toast('That didn’t work. Your phone may be low on space.');
+  App.removeFiles(t.id, items.flatMap(i => [i.name, used.has(i.thumb) ? null : i.thumb]).concat(wide ? wide.name : []).filter(Boolean).join(',')); t.items = left; if (wide) delete t.wide;
   openTake(t, Math.min(at, left.length - 1));
 }
 
@@ -349,10 +351,11 @@ async function save(items) {
   toast(n === items.length ? (n === 1 ? 'Saved to your gallery' : `Saved ${n} items to your gallery`) : n ? `Saved ${n} of ${items.length}. Your phone may be low on space.` : "Couldn't save. Your phone may be low on space.");
 }
 /** A video that came from the gallery is there already, and so is anything saved before. */
-const unsaved = t => t.items.filter(i => !i.saved && (i.kind !== 'original' || t.camera));
+// The wide-angle video isn't shown, but it's saved and lost like the rest.
+const unsaved = t => [...t.items.filter(i => !i.saved && (i.kind !== 'original' || t.camera)), ...(t.wide && !t.wide.saved ? [t.wide] : [])];
 $('save').onclick = () => { const all = (picked || [open.t.items[open.i]]).filter(i => !i.saved); all.length ? save(all) : toast('Already in your gallery'); };
 $('saveAll').onclick = () => { if (picked) return removeItems(picked); const all = unsaved(open.t); all.length ? save(all) : toast('Everything is already in your gallery'); };
-$('bin').onclick = async () => { const { t } = open; if (await confirm('Delete this take? Anything you saved to your gallery stays there.', 'Keep', 'Delete')) { App.remove(t.id); show('home'); } };
+$('bin').onclick = async () => { const { t } = open; if (await confirm(t.wide && !t.wide.saved ? 'Delete this take? The wide-angle video isn’t in your gallery, so it will be gone for good.' : 'Delete this take? Anything you saved to your gallery stays there.', 'Keep', 'Delete')) { App.remove(t.id); show('home'); } };
 $('ask').querySelectorAll('button').forEach(b => b.onclick = () => answer?.(b.value === 'yes'));
 $('ask').onclose = () => { if (!$('ask').open) answer?.(null); };
 

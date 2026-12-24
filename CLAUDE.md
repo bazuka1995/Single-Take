@@ -32,7 +32,7 @@ Not tested anywhere, so suspect these first:
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
 - `LensActivity.kt`: the two-lens camera. It tries each `Plan` from best to worst. `TwinRecorder.kt`: writes both files on
-  one clock, so a time means the same moment in both. A take made this way has `wide: {name, saved}` in `take.json`.
+  one clock, so a time means the same moment in both. A take made this way has `wide: {name, saved, shift}` in `take.json`.
 - `Work.kt`: the background service and its notifications.
 - `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them.
 - A take is a folder, `files/takes/<id>/`: the original, the items, `-t.jpg` thumbnails and `take.json`. `take.json` exists
@@ -45,6 +45,9 @@ Not tested anywhere, so suspect these first:
   the manifest, Android refuses `ACTION_VIDEO_CAPTURE` too until it's granted, so Record asks for it (`withCamera`).
 - **Two lenses are physical streams 2 and 3 of camera 0** on the Pixel 10 Pro Fold. Tested there with no stabilisation, sound or
   preview: 4K30 and 1080p60 both hold with no drops, and matching frames have identical times in both files.
+- **The normal video is what matters**: if the wide lens, its file or the sound fails, the normal one is still saved. The
+  camera screen can also be closed from outside (a notification, the app's icon); then `LensActivity.missed` hands it over.
+- **`wide.shift` in `take.json`** (seconds) plus a time in `wide.mp4` is the same moment in the original.
 - **Both files stay `.part` in `files/lenses` until whole.** Then the wide one is renamed first, as a file in `files/camera`
   counts as a finished recording and is offered again if the app closes.
 - **Clip sizes are rounded to multiples of 16** (1080 → 1088) because some phone encoders refuse other sizes.

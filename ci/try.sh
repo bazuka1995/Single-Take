@@ -41,7 +41,7 @@ sleep 4; adb shell dumpsys notification --noredact | grep -q 'Your take is ready
 adb shell dumpsys activity services $P | grep -q 'isForeground=true' && { echo "Missing: the end of the background service"; exit 1; }
 adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell am start -W -n $P/.MainActivity; sleep 5; shot 3-take
 tap() { # Taps a button by its text.
-  local at n # The first look often misses what's inside a web page, so look again.
+  local n; at= # The first look often misses what's inside a web page, so look again.
   for n in 1 2 3 4; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
     at=$(python3 -c "import re,sys; m=re.search(r'(?:text|content-desc)=\"$1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('ui.xml').read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else ''")
@@ -69,13 +69,26 @@ for f in tryout/items/*.mp4; do ffprobe -v error -show_entries stream=codec_name
 adb shell pm grant $P android.permission.CAMERA; adb shell pm grant $P android.permission.RECORD_AUDIO
 adb logcat -c; BEFORE=$(gallery)
 adb shell am start -W -n $P/.MainActivity --ez testLenses true; sleep 10; shot 6-lenses
-tap Record; sleep 5; shot 7-filming; tap Stop; sleep 6; shot 8-after
+tap Record || { echo "Missing: the record button"; exit 1; }
+# Stop is the same button. The time ticking on the screen keeps uiautomator from looking again.
+sleep 5; shot 7-filming; adb shell input tap $at; sleep 6; shot 8-after
 adb logcat -d -s SingleTake AndroidRuntime:E | tail -40
 [ "$(gallery)" -eq $((BEFORE + 2)) ] || { echo "Missing: both recordings in the gallery ($BEFORE, then $(gallery))"; exit 1; }
 adb pull "/sdcard/DCIM/Single Take" tryout/dcim >/dev/null
 for f in $(cd tryout/dcim; ls -t SingleTake_*_wide.mp4 | head -1); do
   for g in "$f" "${f/_wide/_original}"; do
     ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames,start_time,duration:stream_side_data=rotation -of csv=p=0 "tryout/dcim/$g" || exit 1
+    D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "tryout/dcim/$g"); python3 -c "import sys; sys.exit(not 2 < $D < 13)" || { echo "Missing: a stop when the button was tapped ($D s)"; exit 1; }
     ffmpeg -v error -i "tryout/dcim/$g" -f null - || { echo "Missing: a whole $g"; exit 1; }
   done
 done
+# Leaving part way must keep both recordings too: by going back, then by opening the app from outside.
+for how in back icon; do
+  BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
+  tap Record || { echo "Missing: the record button ($how)"; exit 1; }
+  sleep 4
+  if [ $how = back ]; then adb shell input keyevent BACK; else adb shell am start -n $P/.MainActivity >/dev/null; fi
+  sleep 10; shot 8-$how
+  [ "$(gallery)" -eq $((BEFORE + 2)) ] || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
+done
+adb logcat -d -s SingleTake AndroidRuntime:E | tail -30
