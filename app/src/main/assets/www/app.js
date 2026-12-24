@@ -161,7 +161,8 @@ async function add(t) {
   if (t.seconds > LONG || t.bytes > BIG) if (!await longOk(t)) {
     // It stays on the home screen, not finished, so nothing is lost.
     t.why = 'You chose not to make this one yet. It’s a very long video.'; App.writeMeta(t.id, JSON.stringify(t));
-    if (!job && !queue.length) App.working('');
+    // Said for this video first, or the phone goes on thinking it's still to be made and the notification stays.
+    App.working(t.id); App.working(job?.id || '');
     if (screen === 'home') drawHome(); return;
   }
   queue.push(t); if (job) { toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(true);

@@ -207,7 +207,7 @@ class LensActivity : ComponentActivity() {
     /** A round button that can turn on the spot, so its words are short. */
     private fun chip(text: String, tap: () -> Unit) = label(text, 13f).apply {
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x73000000) }
-        setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP); maxLines = 2
+        setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_DIP); maxLines = 2
         setPadding(dp(8), dp(8), dp(8), dp(8)); setOnClickListener { tap() }
     }
 
@@ -274,7 +274,7 @@ class LensActivity : ComponentActivity() {
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             // The same all round, so nothing moves when the window turns and the bars change sides.
             val edge = maxOf(maxOf(b.left, b.right), maxOf(b.top, b.bottom))
-            inner.setPadding(0, edge, 0, edge); line.setPadding(0, edge, 0, edge); insets
+            inner.setPadding(0, edge, 0, edge); line.setPadding(0, edge, 0, edge); this.edge = edge; arrange(); insets
         }
         arrange()
         picture.holder.addCallback(object : SurfaceHolder.Callback {
@@ -311,7 +311,13 @@ class LensActivity : ComponentActivity() {
     }
 
     /** Puts the controls where they are on the phone itself, and the words upright. */
-    private fun arrange() { controls.turn(-screenTurn()); words.turn(-screenTurn() - held); stage.requestLayout() }
+    private fun arrange() {
+        // Held sideways, the buttons are at both ends of the line of text, so it has to wrap between them.
+        val side = if (held % 180 != 0) edge + dp(112) else dp(16)
+        status.layoutParams = (status.layoutParams as FrameLayout.LayoutParams).apply { marginStart = side; marginEnd = side }
+        controls.turn(-screenTurn()); words.turn(-screenTurn() - held); stage.requestLayout()
+    }
+    private var edge = 0
 
     /** Turns only the words and symbols when the phone is turned. Past 50 degrees, so it doesn't flicker at the halfway point. Not while filming, as the recording can't turn either. */
     private fun follow() {

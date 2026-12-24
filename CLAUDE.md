@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.11)
+## State (24 Dec 2026, release v0.1.23)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -67,6 +67,10 @@ Not tested anywhere, so suspect these first:
   all. `ownMove` takes out the camera's own movement first. The object finder calls whole floors a zebra, hence `isAlive`.
 - **`alike` lines frames up before comparing**, as shake made every frame of a still room look different. A smile, a blink or a person who
   has walked on makes a different photo. A still scene can give just one. `tools/test_pick.mjs` covers this and `isCalm`.
+- **What counts as a change goes by the picture's `contrast`**, or a dim room looks as if nothing happens. The loosest pass of `pickBest`
+  only runs when good frames are scarce, not when they're alike: it used to add blinks to a steady smile.
+- **Highlights are still skipped wrongly** for soft waves, swaying leaves, someone tiny whom the finder misses, or a pet lying still and
+  filling the picture (the finder calls that a zebra too). The setting is the way round it.
 - **Very long videos are asked about first** (`longOk`): over 3 minutes or 700 MB. The limits are a guess. "Not now" keeps the video.
 - **Clip sizes are rounded to multiples of 16** (1080 → 1088) because some phone encoders refuse other sizes.
 - **Videos are loaded whole as blobs** before playing, because the request interceptor doesn't serve byte ranges.

@@ -2,15 +2,15 @@
 import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../app/src/main/assets/www/engine.js', import.meta.url), 'utf8');
 const part = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); if (a < 0 || b < 0) throw new Error('engine.js changed: ' + from); return src.slice(a, b); };
-const { ownMove, isCalm, alike } = new Function((part('const PETS', 'const isPet') + part('/** Blurs a little', 'const facesOf') + part('/** The finder calls', 'function score') + part('/** A quarter of the size', '/** Picks good moments')).replace(/export /g, '') + ';return { ownMove, isCalm, alike }')();
+const { ownMove, isCalm, alike, pickBest } = new Function('clamp', (part('const PETS', 'const isPet') + part('/** How much light and dark', 'const facesOf') + part('/** The share of the picture', 'function score') + part('/** A quarter of the size', '/** Sharpness at the size the canvas')).replace(/export /g, '') + ';return { ownMove, isCalm, alike, pickBest }')((v, a = 0, b = 1) => Math.min(b, Math.max(a, v)));
 
 const W = 192, H = 108, at = (x, y) => 120 + 45 * Math.sin(x / 9) * Math.cos(y / 7) + 30 * Math.sin((x + 2 * y) / 23) + 12 * Math.sin(x / 2.3 + y / 3.1);
 /** A scene seen with the camera moved by dx, dy and turned a little, and a bright square at `box` that isn't part of it. */
-function frame(dx, dy, turn = 0, box = null) {
+function frame(dx, dy, turn = 0, box = null, half = 11) {
   const l = new Float32Array(W * H); let sum = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const X = x + dx + turn * (y - H / 2), Y = y + dy - turn * (x - W / 2); let v = at(X, Y);
-    if (box && Math.abs(X - box[0]) < 11 && Math.abs(Y - box[1]) < 11) v = 245;
+    if (box && Math.abs(X - box[0]) < half && Math.abs(Y - box[1]) < half) v = 245;
     sum += l[y * W + x] = v;
   }
   return { m: { l, w: W, h: H, mean: sum / l.length }, faces: [], objects: [] };
@@ -22,9 +22,16 @@ const face = (smile, eyes = 1) => ({ x: 0.4, y: 0.3, w: 0.2, h: 0.3, smile, eyes
 let bad = 0;
 const is = (what, got, want) => { if (got !== want) bad++; console.log(got === want ? 'ok  ' : 'FAIL', what); };
 is('nothing happens: held still', isCalm(still, step), true); is('nothing happens: shaken', isCalm(shaken, step), true); is('nothing happens: slow pan', isCalm(pan, step), true);
-is('something moves, shaken', isCalm(lively, step), false); is('someone sits still', isCalm(still.map(f => ({ ...f, faces: [face(0)] })), step), false);
+is('something moves, shaken', isCalm(lively, step), false); is('a small ball rolls past', isCalm(film(30, i => frame(...shake(i), [30 + i * 4, 55], 3)), step), false); is('someone sits still', isCalm(still.map(f => ({ ...f, faces: [face(0)] })), step), false);
 is('a stray face in one frame', isCalm(still.map((f, i) => i === 9 ? { ...f, faces: [face(0)] } : f), step), true);
 is('same photo: shaken', alike(shaken[0], shaken[7]), true); is('different: something moved', alike(lively[0], lively[20]), false); is('different: panned away', alike(pan[0], pan[25]), false);
 is('different: a smile', alike(withFace(face(0)), withFace(face(0.9))), false); is('different: a blink', alike(withFace(face(0, 1)), withFace(face(0, 0.2))), false); is('same face', alike(withFace(face(0.5)), withFace(face(0.6))), true);
 is('different: someone small has walked on', alike(person(0.1), person(0.7)), false);
+const dim = f => { const l = f.m.l.map(v => v * 0.2); return { ...f, m: { ...f.m, l, mean: f.m.mean * 0.2, contrast: undefined } }; }, dark = film(30, i => dim(frame(...shake(i), [30 + i * 4, 55])));
+is('something moves in the dark', isCalm(dark, step), false); is('different in the dark', alike(dark[0], dark[20]), false); is('nothing happens in the dark', isCalm(film(30, i => dim(frame(...shake(i)))), step), true);
+const thing = (label, score) => still.map(f => ({ ...f, objects: [{ label, score, x: 0, y: 0, w: 1, h: 0.95 }] }));
+is('a dog filling the picture', isCalm(thing('dog', 0.8), step), false); is('a floor taken for a zebra', isCalm(thing('zebra', 0.8), step), true);
+is('different: someone small has come in', alike(frame(0, 0), person(0.4)), false);
+const smiles = Array.from({ length: 54 }, (_, i) => ({ ...withFace(face(0.9, i % 9 === 4 ? 0.1 : 1)), t: i / 6, score: i % 9 === 4 ? 0.6 : 0.92 }));
+is('a blink is not added to a steady smile', pickBest(smiles, 6).every(f => f.score > 0.9), true);
 process.exit(bad ? 1 : 0);

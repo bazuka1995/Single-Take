@@ -132,6 +132,9 @@ function faceSharpness(cv, f) {
   return Math.sqrt(e / n) / (light / n + 12);
 }
 
+/** How much light and dark there is, against an ordinary picture: 1, or less when it's dim or flat. What counts as a change goes by this. */
+const contrast = m => m.contrast ??= clamp(Math.sqrt(m.l.reduce((s, v) => s + (v - m.mean) ** 2, 0) / m.l.length) / 40, 0.2, 1);
+
 /** How much changed between two frames, and where. */
 function compare(a, b) {
   const off = b.mean - a.mean || 0;
@@ -146,7 +149,7 @@ function compare(a, b) {
 /** Blurs a little (3x3), so noise and fine texture don't count. */
 function soften(l, w, h) { const o = new Float32Array(l.length); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) { s += l[j * w + i]; n++; } o[y * w + x] = s / n; } return o; }
 /** How much moved by itself between two frames: the camera's own movement (shift, turn, zoom) is found and taken out first. */
-function ownMove(a, b, TH = 16) {
+function ownMove(a, b, TH = Math.max(5, 16 * Math.min(contrast(a), contrast(b)))) {
   const { w, h } = a, A = soften(a.l, w, h), B = soften(b.l, w, h);
   // A rough shift first, on every fourth pixel.
   let best = 1e9, dx = 0, dy = 0; const off = b.mean - a.mean, R = 28;
@@ -211,17 +214,19 @@ export async function analyse(src, tick = () => {}) {
   if (!frames.length) throw new Error("Couldn't read any frames from that video.");
   if (frames[1]) frames[0].move = frames[1].move;
   score(frames);
-  const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(f => f.own > 0.003)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)`;
+  const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(f => f.own > MOVED)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)`;
   console.log(quiet);
-  return { frames, step, quiet, calm: looked > 0 && isCalm(frames, step) };
+  return { frames, step, quiet, calm: looked * every >= frames.length / 2 && isCalm(frames, step) };
 }
 
-/** The finder calls whole pictures of floors and shelves a zebra, so an animal or person must be smaller than that to count. */
-const isAlive = o => LIVELY.has(o.label) && o.w * o.h < 0.8;
+/** The share of the picture that has to move by itself to count: about a ball 30 pixels wide in a picture 960 wide. */
+const MOVED = 0.001;
+/** The finder calls whole pictures of floors and shelves a zebra, so something that fills the picture only counts if it's likely and sure. */
+const isAlive = o => LIVELY.has(o.label) && (o.w * o.h < 0.8 || ['person', 'cat', 'dog', 'bird'].includes(o.label) && o.score > 0.45);
 /** Whether nothing happens: no face, person or pet, and nothing moving by itself, for a second in all. Camera movement doesn't count. */
 export function isCalm(frames, step) {
-  const long = test => { const n = frames.filter(test).length; return n >= 3 && n * step >= 1; };
-  const alive = long(f => f.faces.length || f.objects.some(isAlive)), moving = long(f => f.own > 0.003);
+  const long = test => { const n = frames.filter(test).length; return n >= clamp(Math.ceil(1 / step), 2, 3) && n * step >= 1; };
+  const alive = long(f => f.faces.length || f.objects.some(isAlive)), moving = long(f => f.own > MOVED);
   return !alive && !moving;
 }
 
@@ -271,8 +276,8 @@ export function alike(a, b) {
   const avg = (f, k) => f.faces.reduce((s, x) => s + x[k], 0) / f.faces.length;
   if (a.faces.length && ['eyes', 'smile', 'facing'].some(k => Math.abs(avg(a, k) - avg(b, k)) > 0.3)) return false;
   // Someone small in a wide view changes few patches, but where they are matters.
-  const at = f => { const o = [...f.faces, ...f.objects.filter(o => isAlive(o) && o.score > 0.35)][0]; return o && [o.x + o.w / 2, o.y + o.h / 2]; }, one = at(a), two = at(b);
-  if (one && two && Math.hypot(one[0] - two[0], one[1] - two[1]) > 0.18) return false;
+  const who = f => [...f.faces, ...f.objects.filter(o => isAlive(o) && o.score > 0.35)][0], one = who(a), two = who(b);
+  if (one && two ? Math.hypot(one.x + one.w / 2 - two.x - two.w / 2, one.y + one.h / 2 - two.y - two.h / 2) > 0.18 : (one || two)?.score > 0.5) return false;
   const p = quarter(a.m), q = quarter(b.m), { w, h } = p, R = 6, P = 4; let best = Infinity, dx = 0, dy = 0, light = 0;
   for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) {
     let s = 0, n = 0, off = 0;
@@ -287,17 +292,19 @@ export function alike(a, b) {
     let d = 0; for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) d += p.l[(y + j) * w + x + i] - q.l[(y + j + dy) * w + x + i + dx] - light;
     d = Math.abs(d) / P / P; sum += d; n++; if (d > most) most = d;
   }
-  return sum / n < 0.02 && most < 0.12;
+  const k = Math.min(contrast(a.m), contrast(b.m));
+  return sum / n < 0.02 * k && most < 0.12 * k;
 }
 
 /** Picks good moments that are apart in time and don't look alike. */
 export function pickBest(frames, want) {
   const span = frames[frames.length - 1].t - frames[0].t || 1, chosen = [];
   const order = frames.filter(f => f.seen !== false).sort((a, b) => b.score - a.score), above = k => order.filter(f => f.score >= order[0].score * k);
-  // Rather a few different shots than a full set of near copies: the last, loosest passes only make it up to three.
+  // Rather a few different shots than a full set of near copies: the last, loosest passes only make it up to three. The very last is
+  // for videos with hardly any good frames. If the good ones are just alike, it would only add blinks and people looking away.
   for (const [gap, differ, enough, good] of [[span / (want * 1.6), 0.03, want, 0.72], [span / (want * 2), 0.018, want, 0.72], [span / (want * 4), 0, 3, 0.72], [span / (want * 4), 0, 3, 0.5]])
     for (const f of above(good)) {
-      if (chosen.length >= enough) break;
+      if (chosen.length >= enough || good < 0.72 && above(0.72).length >= 3) break;
       if (chosen.every(c => Math.abs(c.t - f.t) >= gap && compare(c.m, f.m).amount >= differ && !alike(c, f))) chosen.push(f);
     }
   return chosen;
@@ -677,7 +684,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   }, 'crop');
   job('Trying some looks', async () => {
     const looks = [['mono', 'Black and white'], ['film', 'Film'], ['vivid', 'Vivid']];
-    for (let i = 0; i < Math.min(looks.length, shots.length); i++) await opened(shots[i], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
+    for (let i = 0; shots.length && i < looks.length; i++) await opened(shots[i % shots.length], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
   }, 'filter');
   job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
   if (src.duration >= 5 && (evenCalm || !A.calm)) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music)), 'highlight');
