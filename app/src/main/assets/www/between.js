@@ -220,6 +220,7 @@ uniform float flip; out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_Ver
         }
         if (inside > cells.w * cells.h * 0.01 || any > cells.w * cells.h * 0.025) return null;
         draw('show', null, { A, B, M: small[0], S: small[2] }, { t });
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // Waits for the GPU, so the time this took can be measured.
         if (gl.isContextLost()) throw new Error('the GPU stopped');
         return c;
       },

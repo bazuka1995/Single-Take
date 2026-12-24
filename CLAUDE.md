@@ -121,8 +121,8 @@ Not tested anywhere, so suspect these first:
 - **A made frame that would be torn isn't used**: too many squares of doubt and the real frame stays longer, as before (blended if almost nothing moved).
   With every second frame taken out of 11 videos and made again: 35 dB on average against 26 for the nearest real frame and 28 for a blend, 29, 18 and 21 where
   most moved. A juggled ball at 12 fps mostly fails and falls back.
-- **`between.js` has its own WebGL2 context**, closed after the clip. Without WebGL2, or if anything fails, slow motion is as before. It also stops if
-  it would take over 45 s (`patience`), a guess: 3 to 5 s a frame without a GPU, not yet timed on a phone. The report's `in-between frames` says.
+- **`between.js` has its own WebGL2 context**, closed after the clip. Without WebGL2, or if anything fails, slow motion is as before. It also stops as
+  soon as it looks like taking over 45 s (`patience`, `tooLong`), a guess: 3 to 5 s a frame without a GPU, not yet timed on a phone. The report's `in-between frames` says.
 - **Dismissing a question never deletes anything**: `confirm` gives null then, and only a tapped button counts.
 - **Each job fails alone**: one clip that can't be made doesn't lose the rest.
 - **`Work.kt` only keeps the app alive.** The making happens in the page, which belongs to the activity, so swiping the app
@@ -139,6 +139,7 @@ Not tested anywhere, so suspect these first:
 - Closed in the moment between a recording reaching the gallery and its copy in `files/camera` being deleted, the app asks about that
   recording again although its take exists. Nothing is lost.
 - Slow motion of something small and very fast (a kicked ball) can still be choppy on 30 fps video, or have a ragged edge. Filming at 60 fixes it.
+- A caption or logo burnt into a shared video can flicker in slow motion while the camera pans.
 - Only the original has its full sound; highlights keep theirs, the other clips are silent.
 - Crops of things and animals have had little testing. Some wheels seen squarely from the side still count as faces.
 - Highlights can still show the owner's own feet when they're sharp, as they count as a person moving.

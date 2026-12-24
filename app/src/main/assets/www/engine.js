@@ -628,7 +628,8 @@ export function slowPlan(times, a, b) {
     // gap where the camera dropped some would hold it there for ever.
     if (part > 0.75) t = T[++i]; else if (part < 0.25 && plan.at(-1)?.i !== i) t = T[i];
     const isSlow = t >= a && t < b;
-    plan.push({ i, mix: isSlow && part >= 0.25 && part <= 0.75 && gap > 1 / 45 && part });
+    // The slow part can end halfway between two frames. That one is made as well, or the picture stands still for a moment.
+    plan.push({ i, mix: t >= a && t < b + slow / fps && part >= 0.25 && part <= 0.75 && gap > 1 / 45 && part });
     if (plan.length > 5000) throw new Error('Slow motion never ends');
     t += (isSlow ? slow : 1) / fps;
   }
@@ -636,6 +637,11 @@ export function slowPlan(times, a, b) {
 }
 /** The most seconds to spend on frames in between, for a phone whose GPU is slow. */
 export const patience = { seconds: 45 };
+/** Whether the frames in between take too long, from the seconds each took so far. The first also gets the GPU ready, so it doesn't count. */
+export function tooLong(took, left, most) {
+  const used = took.slice(1).reduce((a, s) => a + s, 0);
+  return took.length > 1 && used + used / (took.length - 1) * left > most;
+}
 /**
  * Normal speed, slowing down for the peak. The frames a slow part lacks are made (between.js). Where that can't be done it
  * blends if little has moved, since blending fast movement shows it twice, and else shows the real frame a bit longer.
@@ -646,13 +652,12 @@ async function slowMotion(src, A, longest) {
   if (times.length < 2) throw new Error('No frames');
   const { T, fps, plan } = slowPlan(times, s.a, s.b), sink = sinkFor(src, longest, 3, true);
   return encode(sink.w, sink.h, fps, async function* (ctx) {
-    const frames = sink.canvases(T[0], to), pull = async () => (await frames.next()).value;
-    let now = null, next = await pull(), maker = null, left = plan.filter(p => p.mix).length, made = 0, tried = 0;
+    const frames = sink.canvases(T[0], to), pull = async () => (await frames.next()).value, took = [];
+    let now = null, next = await pull(), maker = null, left = plan.filter(p => p.mix).length, made = 0;
     const make = part => {
       if (!maker) return null;
       const at = performance.now(); let c = null;
-      // The first one also gets the GPU ready, so how long the rest will take goes by the second.
-      try { c = maker.make(now.canvas, now.timestamp, next.canvas, next.timestamp, part); if (++tried === 2 && (performance.now() - at) / 1000 * left > patience.seconds) throw new Error('too slow here'); }
+      try { c = maker.make(now.canvas, now.timestamp, next.canvas, next.timestamp, part); took.push((performance.now() - at) / 1000); if (tooLong(took, left - 1, patience.seconds)) throw new Error('too slow here'); }
       catch (e) { console.warn('In-between frames stopped', e); c = null; maker.close(); maker = null; }
       left--; if (c) made++; spend('in-between frames', at); return c;
     };
@@ -665,7 +670,7 @@ async function slowMotion(src, A, longest) {
         if (mix && next && !c && compare(measure(now.canvas), measure(next.canvas)).area < 0.004) { ctx.globalAlpha = 0.5; ctx.drawImage(next.canvas, 0, 0); ctx.globalAlpha = 1; }
         yield;
       }
-    } finally { maker?.close(); if (tried) console.log(`${made} of ${plan.filter(p => p.mix).length} in-between frames made`); await frames.return?.(); }
+    } finally { maker?.close(); if (took.length) console.log(`${made} of ${plan.filter(p => p.mix).length} in-between frames made`); await frames.return?.(); }
   });
 }
 
