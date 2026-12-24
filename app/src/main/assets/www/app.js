@@ -14,7 +14,7 @@ window.fromApp = (event, d) => {
   if (event === 'unsure') { unsure.push(d.file); askUnsure(); }
   if (event === 'crashed') crashed(d.id);
   if (event === 'nanoProgress') showNano(d);
-  if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && t.id !== job?.id) openTake(t); }
+  if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && t.id !== job?.id && !queue.some(q => q.id === t.id)) openTake(t); }
   if (event === 'filming') pauseMaking(d.on);
   if (event === 'hidden') { away = true; quiet(); }
   if (event === 'shown') { away = false; checkNano().then(askLater); if (screen === 'work') play($('source')); if (screen === 'take') play(playing()); }
@@ -86,7 +86,7 @@ function drawHome() {
     const b = el('button', 'take', '<span class="stack"><img alt=""></span><b></b><small></small>');
     const face = t.items.find(i => i.best) || t.items.find(i => i.thumb); if (face) b.querySelector('img').src = url(t.id, face.thumb);
     b.querySelector('b').textContent = t.title || when(t.created);
-    b.querySelector('small').textContent = (t.done === false ? 'Not finished' : `${t.items.length} items`) + (t.title ? ' · ' + when(t.created) : '');
+    b.querySelector('small').textContent = (t.done === false ? 'Not finished' : `${t.items.length} item${t.items.length === 1 ? '' : 's'}`) + (t.title ? ' · ' + when(t.created) : '');
     b.dataset.id = t.id;
     hold(b, () => { if (screen !== 'home') return; App.buzz(); toggle(t.id); });
     b.onclick = () => ticked ? toggle(t.id) : openTake(t); return b;
@@ -207,7 +207,7 @@ async function add(t) {
     App.working(t.id); App.working(job?.id || '');
     if (screen === 'home') drawHome(); return;
   }
-  queue.push(t); if (job) { toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(true);
+  queue.push(t); if (job) { toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(!ticked); // Not under someone's fingers while they're choosing.
 }
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
