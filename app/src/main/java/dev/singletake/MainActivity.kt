@@ -196,13 +196,13 @@ class MainActivity : ComponentActivity() {
     private fun take(intent: Intent) {
         // Reopening from Recents replays these; they have already been handled.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("testLenses", false)) filmBoth(pretend = true)
         intent.getStringExtra("open")?.let { send("open", JSONObject().put("id", it)) }
         if (intent.action == Intent.ACTION_SEND_MULTIPLE)
             IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull().forEach(::importVideo)
         if (intent.action != Intent.ACTION_SEND) return
         IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::importVideo)
         val test = intent.getStringExtra("testFile")
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("testLenses", false)) filmBoth(pretend = true)
         if (BuildConfig.DEBUG && test != null) {
             // Goes the way a finished recording does.
             val file = File(recordings, "recording-test.mp4")
