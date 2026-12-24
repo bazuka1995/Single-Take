@@ -61,6 +61,8 @@ Not tested anywhere, so suspect these first:
 - **One full-size picture open at a time**: at 4K each is 33 MB, so best shots are kept as JPEGs. After a memory crash the
   take is marked `light` and made smaller.
 - **Faces and pets count by how long they're in view**, so one stray face can't push every other frame out.
+- **`slowPlan` must always move on**: up to v0.1.11 a gap of a few dropped frames held it on one frame until the page ran out
+  of memory, shown as "too much for your phone". `tools/test_slow.mjs` covers it. Suspect a loop before the phone's memory.
 - **Slow motion only shows real frames** at 50 fps and up. Below that it blends only when almost nothing moved. It goes by
   each frame's own time (`slowPlan`), because phones change frame rate with the light.
 - **Dismissing a question never deletes anything**: `confirm` gives null then, and only a tapped button counts.
@@ -101,8 +103,6 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 - The debug build allows `chrome://inspect` and `run-as`.
 
 ## Building and releasing
-- The emulator has 6 GB of memory. With 4 GB the page ran out while making the second take in a row; it isn't a leak (three
-  takes in desktop Chrome each peaked at about 800 MB and went back down). A phone that small would offer Try again.
 - Running the workflow by hand on another branch builds and tests it without publishing.
 - Every push to `main` builds, runs `ci/try.sh` on an emulator (about 10 to 20 minutes) and **publishes a release** if it
   passes. Put `[skip ci]` in the commit message for changes to notes only.

@@ -428,10 +428,12 @@ export function slowPlan(times, a, b) {
   for (let t = T[0], i = 0; t <= T[T.length - 1] + 1e-6;) {
     while (i + 1 < T.length && T[i + 1] <= t + 1e-6) i++;
     const gap = i + 1 < T.length ? T[i + 1] - T[i] : 0, part = gap ? (t - T[i]) / gap : 0;
-    // Close enough to a real frame counts as being on it, so uneven timing can't build up.
-    if (part > 0.75) t = T[++i]; else if (part < 0.25) t = T[i];
+    // Close enough to a real frame counts as being on it, so uneven timing can't build up. Only once for each frame, or a
+    // gap where the camera dropped some would hold it there for ever.
+    if (part > 0.75) t = T[++i]; else if (part < 0.25 && plan.at(-1)?.i !== i) t = T[i];
     const isSlow = t >= a && t < b;
     plan.push({ i, mix: isSlow && part >= 0.25 && part <= 0.75 && gap > 1 / 45 });
+    if (plan.length > 5000) throw new Error('Slow motion never ends');
     t += (isSlow ? slow : 1) / fps;
   }
   return { T, fps, plan };

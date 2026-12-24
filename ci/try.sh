@@ -9,7 +9,7 @@ report() {
     adb logcat -d -b crash | tail -60; adb logcat -d -b events | grep -E "am_(crash|anr|kill|proc_died|low_memory|wtf).*$P|killinfo" | tail -20; adb logcat -d | grep -E 'lowmemorykiller|lmkd|F libc|Fatal signal|ANR in|has died|cameraserver' | tail -30
     adb shell cat /proc/meminfo | head -5
     echo "Where it was stuck:"; adb shell dumpsys dropbox --print data_app_anr | tr -d '\r' | grep -A45 '^"main"' | tail -46
-    adb shell dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp' | head -3; adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime:E | grep -v Canvas2D | tail -40; }
+    adb shell dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp' | head -3; adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime:E chromium:E | grep -v Canvas2D | tail -40; }
   for f in tryout/*.png; do n=$(basename "$f" .png); ffmpeg -v error -y -i "$f" -vf scale=360:-2 -q:v 6 "tryout/$n.jpg" && echo "SHOT $n $(base64 -w0 "tryout/$n.jpg")"; done
   exit $code
 }
