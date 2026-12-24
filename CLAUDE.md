@@ -54,7 +54,7 @@ Not tested anywhere, so suspect these first:
 - **One Record button** (`offerPhone` in `app.js`): a tap opens `LensActivity`, holding or swiping up offers the phone's camera. Without two
   usable lenses (`hasBoth`) it's always the phone's camera. The hint shows on five openings, or until the gesture is used. `tools/test_button.py` covers it.
 - **The icon's Record shortcut goes through `RecordActivity`**, which shows nothing and has its own task. Launchers clear the task a static shortcut points at, which would
-  end a take being made or a recording. A camera that's already open is only brought back. `MainActivity` then does what a tap on Record does, in `onResume`, as results of closed screens come first.
+  end a take being made or a recording. A camera that's already open is only brought back, also when Android stopped the app behind it. `MainActivity` then does what a tap on Record does, in `onResume`, as results of closed screens come first.
 - **`name` and `star` in `take.json` are the person's**, `title` is the automatic name; `called` picks. A save, a kept frame or a take being made can hold an older copy of the
   take, so `take.json` is only written by `put`, which lays `marks` (what was chosen since the page opened) over it. Never call `App.writeMeta` elsewhere. `tools/test_names.py` covers both.
 - **The page is told how high the keyboard is** (`--k`), as Android no longer makes room for it by itself.

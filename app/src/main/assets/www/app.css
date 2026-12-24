@@ -48,6 +48,7 @@ footer{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px calc(16px + var(--b
 .page img,.page video{max-width:100%;max-height:100%;border-radius:20px;object-fit:contain}
 #label{text-align:center;font-weight:500;padding:12px 16px 0;min-height:36px}
 dialog{margin:auto;border:0;border-radius:28px;padding:24px;background:var(--bg);color:var(--ink);width:min(320px,86vw)}dialog::backdrop{background:rgba(0,0,0,.5)}dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:22px}
+#ask p{overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;bottom:calc(92px + var(--b));transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:16px;font-size:15px;width:max-content;max-width:88vw;text-align:center;opacity:0;pointer-events:none;transition:.25s;z-index:2}#toast.on{opacity:1;transform:translate(-50%,0)}
 @media (orientation:landscape) and (max-height:520px){#home header{padding:12px 20px 8px}#label{display:none}.cell{width:48px;height:52px}.strip{padding:8px 16px}#arrivals{height:76px;padding-bottom:8px}#step{padding:8px}.fan{display:none}footer{padding-top:4px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

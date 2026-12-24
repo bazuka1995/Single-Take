@@ -61,6 +61,10 @@ with sync_playwright() as p:
     tap('#title'); pg.locator('#newName').fill('Half typed'); pg.evaluate('take(9);video(9)'); wait(); check('a new video doesn’t take the screen while typing',[naming(),pg.locator('#work').is_visible(),pg.locator('#newName').input_value()],[True,False,'Half typed']); tap('#naming .main'); check('and the name goes to the right take',[marks(1)[0],marks(9)[0]],['Half typed',None])
     tap('#select'); check('no renaming or star while choosing items',[title(),pg.locator('#title').is_disabled(),pg.locator('#star').is_visible()],['1 selected',True,False]); tap('#select'); check('after it the name is back',title(),'Half typed')
 
+    for look,n in (('light',412),('dark',882)):
+        pg.set_viewport_size({'width':n,'height':892 if n==412 else 832}); pg.emulate_media(color_scheme=look); start("take(1,{name:'x'.repeat(60)})"); into(1); tap('#bin'); S and pg.screenshot(path=f'{S}/{n}-{look}-delete.png')
+        check(f'{n}: a long name without spaces wraps in the question',pg.evaluate("ask.scrollWidth<=ask.clientWidth"),True); tap('#ask [value=no]')
+    pg.set_viewport_size({'width':412,'height':892}); pg.emulate_media(color_scheme='light')
     start("for(const n of [1,2,3,4,5])take(n)"); check('newest first',order(),['Auto 5','Auto 4','Auto 3','Auto 2','Auto 1'])
     for n in (2,4): into(n); tap('#star'); check(f'star {n}',[starred(),marks(n)[1]],['true',True]); back()
     check('favourites first, newest first in each group',order(),['Auto 4','Auto 2','Auto 5','Auto 3','Auto 1']); check('with a star each',[pg.locator('.take .fav').count(),pg.locator('.take').first.get_by_role('img',name='Favourite').count()],[2,1])
