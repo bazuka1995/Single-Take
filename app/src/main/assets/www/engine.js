@@ -290,7 +290,7 @@ export function isCalm(frames, step) {
 
 function score(frames) {
   const sharp = ranks(frames.map(f => f.m.sharp)), top = Math.max(...frames.map(f => f.m.sharp)) || 1;
-  const move = ranks(frames.map(f => f.move.amount));
+  const move = ranks(frames.map(f => f.move.amount)), usual = median(frames.map(f => f.m.sharp)) || 1;
   const topFace = Math.max(1e-6, ...frames.flatMap(f => f.faces.map(x => x.sharp)));
   const mostFaces = Math.max(...frames.map(f => f.faces.length)) || 1;
   // One face in a corner of one frame shouldn't decide everything, so who's in view counts more the longer they're there.
@@ -314,7 +314,9 @@ function score(frames) {
     // A person together with their pet beats either alone.
     const pet = Math.max(0, ...pets), subject = Math.max(people, pet) + 0.15 * Math.max(0, Math.min(people, pet)), thing = Math.max(0, ...f.objects.map(o => o.score));
     f.score = (0.36 + 0.41 * rest) * f.sharp + who * subject + (0.12 + 0.17 * rest) * exposure + 0.33 * rest * thing + (0.06 + 0.09 * rest) * f.m.colour;
-    f.action = 0.7 * move[i] + 0.3 * f.sharp + 0.3 * subject;
+    // A swing of the camera changes the most but only shows a blur. With a face or pet in view that says little: the wall behind may just be plain.
+    const clear = f.faces.length || f.objects.some(isPet) ? 1 : clamp(f.m.sharp / usual / 0.8, 0.1);
+    f.action = clear * (0.7 * move[i] + 0.3 * f.sharp + 0.3 * subject);
   });
 }
 
@@ -325,6 +327,8 @@ function quarter(m) {
   for (let y = 0; y < h * 4; y++) for (let x = 0; x < w * 4; x++) l[(y >> 2) * w + (x >> 2)] += m.l[y * m.w + x] / 4080;
   return m.quarter = { l, w, h };
 }
+/** Whether it's surely only a place: nobody there, not even perhaps, and nothing moving by itself. */
+const isPlace = f => !f.faces.length && !f.objects.some(o => LIVELY.has(o.label)) && !isMoving(f);
 /**
  * Whether two frames would make nearly the same photo. They're lined up first, so a hand that isn't still doesn't make them
  * different, and then compared in patches. A different look on someone's face always makes a different photo. `slack` is how many times
@@ -353,7 +357,10 @@ export function alike(a, b, slack = 1) {
     let d = 0; for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) d += p.l[(y + j) * w + x + i] - q.l[(y + j + dy) * w + x + i + dx] - light;
     d = Math.abs(d) / P / P; sum += d; n++; if (d > most) most = d;
   }
-  const k = Math.min(contrast(a.m), contrast(b.m));
+  const k = Math.min(contrast(a.m), contrast(b.m)), far = Math.max(Math.abs(dx), Math.abs(dy));
+  // Two photos of a place from nearly the same spot are the same, though the light and what's near have changed a little. If the camera
+  // didn't move at all, a change is something that did.
+  if (slack === 1 && far > 0 && far <= 3 && isPlace(a) && isPlace(b)) slack = 2.5;
   return sum / n < 0.02 * k * slack && most < 0.12 * k * slack;
 }
 

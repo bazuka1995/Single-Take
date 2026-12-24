@@ -51,5 +51,13 @@ is('a child low in the picture', share([someone(0.65, 0.26, 0.82)]), 1); is('a c
 is('a dog lying there', share([{ ...someone(0.6, 0.3, 0.8), label: 'dog' }]), 1); is('a child held sideways', share([someone(0.54, 0.42, 0.84)], 1920, 1080), 1);
 is('legs it is a little surer of', share([someone(0.57, 0.43, 0.47)]), 0);
 { const near = frame(0, 0), far = { ...near, m: { ...near.m, l: near.m.l.map((v, i) => v + ((i % W) > 60 && (i % W) < 80 ? 26 : 0)), quarter: null } }; is('a small change is another photo', alike(near, far), false); is('but not another wide view', alike(near, far, 2), true); }
+const lit = (dx, dy, more = {}) => { const f = frame(dx, dy); return { ...f, m: { ...f.m, l: f.m.l.map((v, i) => v + ((i % W) > 60 && (i % W) < 80 ? 26 : 0)) }, ...more }; }, spot = frame(0, 0);
+is('same place, the light a little different', alike(spot, lit(8, 4)), true); is('the same, further along', alike(spot, lit(20, 4)), false); is('the same, but something moves', alike(spot, lit(8, 4, { own: 0.03, move: { amount: 0.05 } })), false);
+is('the same, but perhaps someone is there', alike(spot, lit(8, 4, { objects: [{ label: 'person', score: 0.4, x: 0.3, y: 0.3, w: 0.1, h: 0.3 }] })), false); is('the same with a face', alike({ ...spot, faces: [face(0)] }, lit(8, 4, { faces: [face(0)] })), false);
 is('a sofa there', share([{ ...someone(0.55, 0.45), label: 'couch' }]), 0.75);
+const { score, busiest } = new Function('clamp', (part('const median', '// ---------- Opening') + part('function score', '/** A quarter of the size') + part('/** The most eventful', '/** Two seconds at')).replaceAll('export ', '') + ';return { score, busiest }')((v, a = 0, b = 1) => Math.min(b, Math.max(a, v)));
+/** Where the liveliest second starts, when from 1 to 2 s the picture changes a lot but is `sharp` instead of 1000. From 4 to 5 s it changes less. */
+const liveliest = (sharp, extra) => { const a = Array.from({ length: 48 }, (_, i) => ({ t: i / 6, m: { sharp: i > 5 && i < 12 ? sharp : 1000, light: 0.5, clip: 0, colour: 0.2 }, move: { amount: i > 5 && i < 12 ? 0.2 : i > 23 && i < 30 ? 0.1 : 0.01 + i / 1e4 }, faces: [], objects: [], ...(i > 5 && i < 12 ? extra : {}) })); score(a); return busiest(a, 1).a; };
+is('a blurry swing is not the best moment', liveliest(500), 4); is('a sharp one can be', liveliest(1000), 1); is('nor are your own feet, blurred', liveliest(500, { objects: [someone(0.6, 0.4, 0.72)] }), 4);
+is('a cat by a plain wall can be', liveliest(300, { objects: [{ ...someone(0.3, 0.4, 0.78), label: 'cat' }] }), 1); is('and a face', liveliest(300, { faces: [{ ...face(0.8), sharp: 1 }] }), 1);
 process.exit(bad ? 1 : 0);
