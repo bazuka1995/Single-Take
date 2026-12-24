@@ -69,7 +69,7 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
                 codec.setCallback(Video(i), handler)
                 codec.configure(MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                    setInteger(MediaFormat.KEY_BIT_RATE, (width * height * fps * 0.17).toInt())
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitRate(width, height, fps))
                     setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                 }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -87,6 +87,8 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
         codecs.forEach { it.start() }
         if (withSound) { listening = true; listener = thread(name = "sound") { listen() } }
     }
+
+    companion object { fun bitRate(width: Int, height: Int, fps: Int) = (width * height * fps * 0.17).toInt() }
 
     private inner class Video(private val i: Int) : MediaCodec.Callback() {
         override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {}
@@ -213,7 +215,7 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
                 }
             }
         } catch (e: Exception) {
-            Log.w("SingleTake", "lens sound", e)
+            Log.w("SingleTake", "lens sound", e); Report.add("sound failed: ${e.javaClass.simpleName}")
             // Too late to take the track out once the files are open, but an empty or short one plays fine.
             synchronized(lock) { if (!muxing) { sound = false; early.removeAll { it.sound }; begin() } }
         } finally {
@@ -242,7 +244,7 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
         release()
         val shift = if (starts.any { it == Long.MAX_VALUE }) 0 else starts[1] - starts[0]
         val rate = frames.indices.map { if (frames[it] > 1) "%.2f".format((frames[it] - 1) * 1e6 / (last[it] - first[it])) else "0" }
-        Log.i("SingleTake", "two lenses: ${width}x$height asked $fps fps, frames ${frames.toList()}, fps $rate, first frames ${first[1] - first[0]} us apart, files $shift us apart, " +
+        Report.add("two lenses: ${width}x$height asked $fps fps, frames ${frames.toList()}, fps $rate, first frames ${first[1] - first[0]} us apart, files $shift us apart, " +
             "sound $sound, all encoded $all, saved $saved${failed?.let { ", $it" } ?: ""}")
         return Result(saved, shift)
     }

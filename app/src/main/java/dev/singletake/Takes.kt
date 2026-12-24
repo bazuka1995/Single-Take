@@ -82,8 +82,14 @@ class Takes(private val context: Context) {
         if (file(id, ORIGINAL_THUMB).exists()) item.put("thumb", ORIGINAL_THUMB)
         val created = id.drop(1).toLong()
         return JSONObject().put("id", id).put("created", created).put("taken", takenAt(original) ?: created)
-            .put("camera", camera).put("done", false).put("title", "").put("items", JSONArray().put(item))
+            .put("camera", camera).put("seconds", secondsOf(original)).put("bytes", original.length()).put("done", false).put("title", "").put("items", JSONArray().put(item))
     }
+
+    /** How long it is, or 0 if it doesn't say. */
+    private fun secondsOf(video: File): Long = runCatching {
+        val r = MediaMetadataRetriever()
+        try { r.setDataSource(video.path); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() / 1000 } finally { r.release() }
+    }.getOrDefault(0)
 
     /** When the video was filmed, if it says. */
     private fun takenAt(video: File): Long? = runCatching {

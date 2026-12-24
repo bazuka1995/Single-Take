@@ -4,20 +4,21 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 **Install:** download [SingleTake.apk](https://github.com/bazuka1995/Single-Take/releases/latest/download/SingleTake.apk) on the phone and open it. Newer builds install over the top.
 
 ## Getting a video in
-- **Record** opens the phone's own camera (up to 15 seconds).
+- **Record** opens the phone's own camera.
+- **Two lenses**, on phones that can, films with the normal and the wide-angle lens at once. Both videos go to the gallery.
 - **Choose video** picks one you already have.
 - **Share** one or more videos to Single Take from Google Photos or any other app.
 
 ## What comes out
-- **Best shots** (3 to 6): sharp, well exposed frames that differ from each other. With people in view it looks first for smiles, faces turned to the camera and open eyes. Pets count as much as people, and a shot with both does best. The top pick gets a crown.
+- **Best shots** (up to 6): sharp, well exposed frames that differ from each other. With people in view it looks first for smiles, faces turned to the camera and open eyes. Pets count as much as people, and a shot with both does best. The top pick gets a crown.
 - **Smart crops** around faces, people, animals or things.
 - **Looks**: black and white, film and vivid.
 - **Collage** of the best shots.
-- **Highlights**: the busiest moments and best shots cut together on the beat, with their sound and music (videos of 5 seconds or more). The app makes the music itself, so it's free to share.
+- **Highlights**: the busiest moments and best shots cut together on the beat, with their sound and music (videos of 5 seconds or more, and only if something happens in them). The app makes the music itself, so it's free to share.
 - **Boomerang**, **slow motion** around the peak of the action, and **fast forward** (5 seconds or more). Slow motion is smoothest from 60 fps video.
 - **Your picks**: open the original video, stop where you like and tap *Keep this frame*.
 
-The button at the top of the home screen chooses what to make, and turns the music off. In a take, *Select* or a long press picks several items to share, save or delete.
+The button at the top of the home screen opens the settings: what to make, music, and whether recordings stop after 15 or 30 seconds. *Edit* opens a photo or clip in an editing app. In a take, *Select* or a long press picks several items to share, save or delete.
 
 Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
 

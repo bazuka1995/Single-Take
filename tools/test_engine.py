@@ -19,7 +19,7 @@ with sync_playwright() as p:
     pg.expose_function('save',save)
     r=pg.evaluate('''async()=>{const E=await import('/engine.js');const blob=await(await fetch('/in.mp4')).blob();let n=0,last='',t0=performance.now();const times=[];
      const r=await E.makeTake(blob,{progress:(p,l)=>{if(l!==last){times.push(l+' @'+((performance.now()-t0)/1000).toFixed(1));last=l}},judge:async a=>{console.log('judge got',a.length);return E.readVerdict('BEST: 2\\nBAD: none\\nTITLE: Test take',a.length)},emit:async it=>{const u=await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(it.blob)});await save(String(n++).padStart(2,'0')+'-'+it.kind+(it.type==='photo'?'.jpg':'.mp4'),u)}});
-     return {times,failed:r.failed,title:r.title,d:r.duration,frames:r.analysis.frames.filter((_,i)=>i%6==0).map(f=>({t:+f.t.toFixed(1),score:+f.score.toFixed(2),sharp:+f.sharp.toFixed(2),faces:f.faces.map(x=>[+x.eyes.toFixed(2),+x.smile.toFixed(2),+x.facing.toFixed(2),+x.w.toFixed(2)]),obj:f.objects.map(o=>o.label+o.score)}))}}''')
-    print('\n'.join(r['times'])); print('failed',r['failed'],r['title'])
+     return {times,quiet:r.quiet+', calm '+r.calm,failed:r.failed,title:r.title,d:r.duration,frames:r.analysis.frames.filter((_,i)=>i%6==0).map(f=>({t:+f.t.toFixed(1),score:+f.score.toFixed(2),sharp:+f.sharp.toFixed(2),faces:f.faces.map(x=>[+x.eyes.toFixed(2),+x.smile.toFixed(2),+x.facing.toFixed(2),+x.w.toFixed(2)]),obj:f.objects.map(o=>o.label+o.score)}))}}''')
+    print('\n'.join(r['times'])); print('failed',r['failed'],r['title']); print(r['quiet'])
     for f in r['frames']: print(json.dumps(f))
     b.close()

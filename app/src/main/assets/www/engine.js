@@ -143,6 +143,44 @@ function compare(a, b) {
   return { amount: sum / a.l.length / 255, area: many / a.l.length, x: sw ? sx / sw / a.w : 0.5, y: sw ? sy / sw / a.h : 0.5 };
 }
 
+/** Blurs a little (3x3), so noise and fine texture don't count. */
+function soften(l, w, h) { const o = new Float32Array(l.length); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) { s += l[j * w + i]; n++; } o[y * w + x] = s / n; } return o; }
+/** How much moved by itself between two frames: the camera's own movement (shift, turn, zoom) is found and taken out first. */
+function ownMove(a, b, TH = 16) {
+  const { w, h } = a, A = soften(a.l, w, h), B = soften(b.l, w, h);
+  // A rough shift first, on every fourth pixel.
+  let best = 1e9, dx = 0, dy = 0; const off = b.mean - a.mean, R = 28;
+  for (const [step, r] of [[4, R], [1, 4]]) { const cx = dx, cy = dy; best = 1e9;
+    for (let v = cy - r; v <= cy + r; v += step) for (let u = cx - r; u <= cx + r; u += step) {
+      let s = 0, n = 0;
+      for (let y = Math.max(0, -v) + 1; y < Math.min(h, h - v); y += 4) for (let x = Math.max(0, -u) + 1; x < Math.min(w, w - u); x += 4) { s += Math.min(30, Math.abs(B[y * w + x] - A[(y + v) * w + x + u] - off)); n++; }
+      if (n < 120) continue; const c = s / n + 0.004 * (Math.abs(u) + Math.abs(v)); if (c < best) { best = c; dx = u; dy = v; }
+    } }
+  // Then the exact shift, turn, zoom and light, ignoring whatever doesn't fit.
+  let p = [dx, 0, 0, dy, 0, 0, 1, off]; // X = x + p0 + p1*x' + p2*y'; Y = y + p3 + p4*x' + p5*y'
+  const at = (I, X, Y) => { const i = X | 0, j = Y | 0, f = X - i, g = Y - j, k = j * w + i; return (I[k] * (1 - f) + I[k + 1] * f) * (1 - g) + (I[k + w] * (1 - f) + I[k + w + 1] * f) * g; };
+  const pos = (x, y) => { const u = (x - w / 2) / w, v = (y - h / 2) / w; return [x + p[0] + p[1] * u + p[2] * v, y + p[3] + p[4] * u + p[5] * v, u, v]; };
+  for (let it = 0; it < 12; it++) {
+    const N = 8, M = Array.from({ length: N }, () => new Float64Array(N + 1)), J = new Float64Array(N), k2 = (it < 4 ? 30 : 12) ** 2;
+    for (let y = 2; y < h - 2; y += 2) for (let x = 2; x < w - 2; x += 2) {
+      const [X, Y, u, v] = pos(x, y); if (X < 1 || Y < 1 || X >= w - 2 || Y >= h - 2) continue;
+      const c = at(A, X, Y), gx = (at(A, X + 1, Y) - at(A, X - 1, Y)) / 2, gy = (at(A, X, Y + 1) - at(A, X, Y - 1)) / 2, e = B[y * w + x] - p[6] * c - p[7], W = 1 / (1 + e * e / k2) ** 2;
+      J[0] = gx; J[1] = gx * u; J[2] = gx * v; J[3] = gy; J[4] = gy * u; J[5] = gy * v; J[6] = c / 100; J[7] = 1;
+      for (let i = 0; i < N; i++) { for (let j = i; j < N; j++) M[i][j] += W * J[i] * J[j]; M[i][N] += W * J[i] * e; }
+    }
+    for (let i = 0; i < N; i++) { for (let j = 0; j < i; j++) M[i][j] = M[j][i]; M[i][i] = M[i][i] * 1.001 + 50; }
+    for (let i = 0; i < N; i++) for (let r = 0; r < N; r++) if (r !== i) { const f = M[r][i] / M[i][i]; for (let c = i; c <= N; c++) M[r][c] -= f * M[i][c]; }
+    const d = M.map((m, i) => m[N] / m[i]); d[6] /= 100; p = p.map((v, i) => v + d[i]);
+    if (Math.abs(d[0]) + Math.abs(d[3]) < 0.01) break;
+  }
+  // What's left moved by itself. A pixel only counts if it is unlike everything right beside where it came from, both ways round.
+  const G = new Float32Array(w * h).fill(NaN); let n = 0, own = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [X, Y] = pos(x, y); if (X >= 0 && Y >= 0 && X < w - 1 && Y < h - 1) G[y * w + x] = p[6] * at(A, X, Y) + p[7]; }
+  const out = (v, I, k) => { let lo = 1e9, hi = -1e9; for (const o of [-w - 1, -w, -w + 1, -1, 0, 1, w - 1, w, w + 1]) { const q = I[k + o]; if (q < lo) lo = q; if (q > hi) hi = q; } return v < lo - TH || v > hi + TH; };
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const k = y * w + x; if (G[k] !== G[k]) continue; n++; if (Math.abs(G[k] - B[k]) > TH && out(B[k], G, k) && out(G[k], B, k)) own++; }
+  return n > w * h * 0.35 ? own / n : 0;
+}
+
 const facesOf = (r, cv) => (r?.face || []).map(f => readFace(f, cv.width, cv.height)).filter(f => f.score > 0.4 && f.w > 0.02).map(f => ({ ...f, sharp: faceSharpness(cv, f) }));
 
 export async function analyse(src, tick = () => {}) {
@@ -151,20 +189,20 @@ export async function analyse(src, tick = () => {}) {
   const count = Math.round(clamp(src.duration * 6, 12, 400)), every = Math.ceil(count / 90), step = src.duration / count;
   const times = Array.from({ length: count }, (_, i) => src.start + (i + 0.5) * step);
   const sink = sinkFor(src, 640, 2), frames = [];
-  let i = 0, prev = null, objects = [], faces = [];
+  let i = 0, prev = null, objects = [], faces = [], looked = 0;
   for await (const got of sink.canvasesAtTimestamps(times)) {
     const t = times[i];
     if (got) {
       const m = measure(got.canvas), move = prev ? compare(prev, m) : { amount: 0, x: 0.5, y: 0.5 };
-      const seen = i % every === 0;
+      const seen = i % every === 0, own = prev ? ownMove(prev, m) : 0;
       if (ai && seen) {
         // Things and people change slowly, so looking for them every third frame is enough.
         const things = i % (3 * every) === 0; ai.config.object.enabled = things;
         const r = await ai.detect(got.canvas).catch(() => null);
-        faces = facesOf(r, got.canvas);
+        faces = facesOf(r, got.canvas); if (r) looked++;
         if (things) objects = (r?.object || []).map(o => ({ label: o.label, score: o.score, x: o.boxRaw[0], y: o.boxRaw[1], w: o.boxRaw[2], h: o.boxRaw[3] }));
       }
-      frames.push({ i, t, m, move, faces, objects, seen });
+      frames.push({ i, t, m, move, own, faces, objects, seen });
       prev = m;
     }
     tick(++i / count);
@@ -173,7 +211,18 @@ export async function analyse(src, tick = () => {}) {
   if (!frames.length) throw new Error("Couldn't read any frames from that video.");
   if (frames[1]) frames[0].move = frames[1].move;
   score(frames);
-  return { frames, step };
+  const time = test => (frames.filter(test).length * step).toFixed(1), quiet = `faces ${time(f => f.faces.length)} s, people or pets ${time(f => f.objects.some(isAlive))} s, moving ${time(f => f.own > 0.003)} s (most ${(100 * Math.max(...frames.map(f => f.own))).toFixed(1)}%)`;
+  console.log(quiet);
+  return { frames, step, quiet, calm: looked > 0 && isCalm(frames, step) };
+}
+
+/** The finder calls whole pictures of floors and shelves a zebra, so an animal or person must be smaller than that to count. */
+const isAlive = o => LIVELY.has(o.label) && o.w * o.h < 0.8;
+/** Whether nothing happens: no face, person or pet, and nothing moving by itself, for a second in all. Camera movement doesn't count. */
+export function isCalm(frames, step) {
+  const long = test => { const n = frames.filter(test).length; return n >= 3 && n * step >= 1; };
+  const alive = long(f => f.faces.length || f.objects.some(isAlive)), moving = long(f => f.own > 0.003);
+  return !alive && !moving;
 }
 
 function score(frames) {
@@ -206,15 +255,50 @@ function score(frames) {
   });
 }
 
+/** A quarter of the size of what `measure` keeps, for lining frames up quickly. */
+function quarter(m) {
+  if (m.quarter) return m.quarter;
+  const w = m.w >> 2, h = m.h >> 2, l = new Float32Array(w * h);
+  for (let y = 0; y < h * 4; y++) for (let x = 0; x < w * 4; x++) l[(y >> 2) * w + (x >> 2)] += m.l[y * m.w + x] / 4080;
+  return m.quarter = { l, w, h };
+}
+/**
+ * Whether two frames would make nearly the same photo. They're lined up first, so a hand that isn't still doesn't make them
+ * different, and then compared in patches. A different look on someone's face always makes a different photo.
+ */
+export function alike(a, b) {
+  if (a.faces.length !== b.faces.length) return false;
+  const avg = (f, k) => f.faces.reduce((s, x) => s + x[k], 0) / f.faces.length;
+  if (a.faces.length && ['eyes', 'smile', 'facing'].some(k => Math.abs(avg(a, k) - avg(b, k)) > 0.3)) return false;
+  // Someone small in a wide view changes few patches, but where they are matters.
+  const at = f => { const o = [...f.faces, ...f.objects.filter(o => isAlive(o) && o.score > 0.35)][0]; return o && [o.x + o.w / 2, o.y + o.h / 2]; }, one = at(a), two = at(b);
+  if (one && two && Math.hypot(one[0] - two[0], one[1] - two[1]) > 0.18) return false;
+  const p = quarter(a.m), q = quarter(b.m), { w, h } = p, R = 6, P = 4; let best = Infinity, dx = 0, dy = 0, light = 0;
+  for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) {
+    let s = 0, n = 0, off = 0;
+    for (let y = Math.max(0, -v); y < Math.min(h, h - v); y++) for (let x = Math.max(0, -u); x < Math.min(w, w - u); x++) { off += p.l[y * w + x] - q.l[(y + v) * w + x + u]; n++; }
+    off /= n;
+    for (let y = Math.max(0, -v); y < Math.min(h, h - v); y++) for (let x = Math.max(0, -u); x < Math.min(w, w - u); x++) s += Math.abs(p.l[y * w + x] - q.l[(y + v) * w + x + u] - off);
+    if (s / n < best) { best = s / n; dx = u; dy = v; light = off; }
+  }
+  // Patches rather than points, because fine texture never lines up exactly.
+  let sum = 0, most = 0, n = 0;
+  for (let y = Math.max(0, -dy); y + P <= Math.min(h, h - dy); y += P) for (let x = Math.max(0, -dx); x + P <= Math.min(w, w - dx); x += P) {
+    let d = 0; for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) d += p.l[(y + j) * w + x + i] - q.l[(y + j + dy) * w + x + i + dx] - light;
+    d = Math.abs(d) / P / P; sum += d; n++; if (d > most) most = d;
+  }
+  return sum / n < 0.02 && most < 0.12;
+}
+
 /** Picks good moments that are apart in time and don't look alike. */
 export function pickBest(frames, want) {
   const span = frames[frames.length - 1].t - frames[0].t || 1, chosen = [];
   const order = frames.filter(f => f.seen !== false).sort((a, b) => b.score - a.score), above = k => order.filter(f => f.score >= order[0].score * k);
-  // Rather a few different shots than a full set of near copies: the last, loosest pass only makes it up to three.
+  // Rather a few different shots than a full set of near copies: the last, loosest passes only make it up to three.
   for (const [gap, differ, enough, good] of [[span / (want * 1.6), 0.03, want, 0.72], [span / (want * 2), 0.018, want, 0.72], [span / (want * 4), 0, 3, 0.72], [span / (want * 4), 0, 3, 0.5]])
     for (const f of above(good)) {
       if (chosen.length >= enough) break;
-      if (chosen.every(c => Math.abs(c.t - f.t) >= gap && compare(c.m, f.m).amount >= differ)) chosen.push(f);
+      if (chosen.every(c => Math.abs(c.t - f.t) >= gap && compare(c.m, f.m).amount >= differ && !alike(c, f))) chosen.push(f);
     }
   return chosen;
 }
@@ -548,7 +632,7 @@ export function applyVerdict(shots, v) {
  * phone that can't make one sort of clip still gives the rest. `light` makes smaller photos and clips, for a video that was
  * too much for the phone the first time. `skip` lists kinds not to make.
  */
-export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, taken = null, progress = () => {} }) {
+export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, taken = null, progress = () => {} }) {
   await rest(); filmed = taken ? new Date(taken) : null;
   const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
@@ -596,7 +680,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
     for (let i = 0; i < Math.min(looks.length, shots.length); i++) await opened(shots[i], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
   }, 'filter');
   job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
-  if (src.duration >= 5) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music)), 'highlight');
+  if (src.duration >= 5 && (evenCalm || !A.calm)) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music)), 'highlight');
   job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
   if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
   if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r); }, 'fast');
@@ -609,7 +693,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
     done += weight(j); await breathe(); await rest();
   }
   progress(1, 'Done');
-  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, analysis: A };
+  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, fps: src.fps, quiet: A.quiet, calm: A.calm && src.duration >= 5 && !evenCalm && !skip.includes('highlight'), analysis: A };
 }
 
 /** One frame of the video as a full-size photo. */

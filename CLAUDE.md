@@ -34,6 +34,8 @@ Not tested anywhere, so suspect these first:
 - `LensActivity.kt`: the two-lens camera. It tries each `Plan` from best to worst. `TwinRecorder.kt`: writes both files on
   one clock, so a time means the same moment in both. A take made this way has `wide: {name, saved, shift}` in `take.json`.
 - `Work.kt`: the background service and its notifications.
+- `Report.kt`: the test report (Settings, Share test report), for when the phone isn't near a computer. `Report.add` also logs. Only
+  technical details: never titles, file names or what's in a picture. `Timing` sums up when frames came.
 - `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them.
 - A take is a folder, `files/takes/<id>/`: the original, the items, `-t.jpg` thumbnails and `take.json`. `take.json` exists
   from the moment the video is in, with `done: false` until everything is made. No `take.json` means a half-copied video.
@@ -51,6 +53,21 @@ Not tested anywhere, so suspect these first:
   It's missing when the recording was picked up again after the app closed, as only the camera screen knew it.
 - **Both files stay `.part` in `files/lenses` until whole.** Then the wide one is renamed first, as a file in `files/camera`
   counts as a finished recording and is offered again if the app closes.
+- **The camera screen asks for `LOCKED`, not portrait**: Android ignores portrait on the unfolded screen for apps like this one. `Turned`
+  keeps the buttons in place even if the window turns anyway. `held` decides both the words and how the recording is turned.
+- **The preview fills the screen only if at least 75% of the picture still shows** (folded 81%, unfolded 58%). The small outline
+  shows what's recorded and switches; the choice is kept apart for each screen.
+- **Steady only seems to help the normal lens** (measured on the Pixel: the wide one shakes 2.0x as much, against 1.16x with it off).
+  "Steady 2" asks for the other mode, to find out if that helps both. Remove it once that's known. Not to be tried: steadying
+  live. If it matters in Highlights, choose calm wide pieces first, then try the gyroscope.
+- **Two lenses film at about 28 instead of 30, and 53 instead of 60** on the Pixel; the cause isn't known. Sound and length are right.
+  The report's "before" and "filming" lines are for finding out: rate, gaps, and how frames before a long gap differ.
+- **A take holds four copies of a two-lens recording** (two videos, each here and in the gallery), so the space check goes by length.
+- **Highlights are skipped when nothing happens** (`isCalm`): no face, person or pet, and nothing moving by itself, for a second in
+  all. `ownMove` takes out the camera's own movement first. The object finder calls whole floors a zebra, hence `isAlive`.
+- **`alike` lines frames up before comparing**, as shake made every frame of a still room look different. A smile, a blink or a person who
+  has walked on makes a different photo. A still scene can give just one. `tools/test_pick.mjs` covers this and `isCalm`.
+- **Very long videos are asked about first** (`longOk`): over 3 minutes or 700 MB. The limits are a guess. "Not now" keeps the video.
 - **Clip sizes are rounded to multiples of 16** (1080 → 1088) because some phone encoders refuse other sizes.
 - **Videos are loaded whole as blobs** before playing, because the request interceptor doesn't serve byte ranges.
 - **`breathe` uses MessageChannel**, not setTimeout, which is slowed right down when the app is in the background.
@@ -87,6 +104,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
 
     python3 tools/test_engine.py video.mp4 out/engine      # writes every item, prints timings and scores
     python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
+    node tools/test_slow.mjs; node tools/test_pick.mjs     # quick checks of the rules, also run on every build
 
 Without a GPU the analysis takes 1 to 3 minutes for a 10 s clip; that says nothing about a phone. Look at the pictures,
 not just the exit code. Use a clip of 5 s or more, or highlights and fast forward are skipped. Intel's `sample-videos`
@@ -117,4 +135,7 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 ## Next, probably
 1. Hear how it does on the Pixel: speed, picks, whether Nano's titles and choices are any good.
 2. Fix whatever that turns up from the untested list above.
-3. Ideas not asked for yet: an Edit button, warning about very long videos before starting, skipping near-identical shots.
+3. One camera button (agreed): a tap opens the two-lens camera; holding shows a "Phone camera" bubble, and swiping up to it opens the
+   phone's camera. Plus a plain "Phone camera" button inside, and a switch for one lens. Only once the steadying and preview are good.
+4. Step 2: wide photos of the best moments, and cuts between both views in Highlights.
+5. 60 s recordings, if 30 s ones don't make the phone too hot.

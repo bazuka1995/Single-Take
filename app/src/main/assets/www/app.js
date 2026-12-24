@@ -28,6 +28,8 @@ async function write(id, name, blob) {
 }
 const writeMeta = t => { if (!App.writeMeta(t.id, JSON.stringify(t))) throw new Error('storage'); };
 const list = () => JSON.parse(App.list());
+/** Adds a line to the test report. Nothing may depend on it. */
+const note = line => { try { App.note(line()); } catch (e) { console.warn('note', e); } };
 const url = (id, name) => `takes/${id}/${name}`;
 
 let toastTimer;
@@ -90,16 +92,22 @@ $('record').onclick = () => App.record();
 $('pick').onclick = () => App.pick();
 $('both').onclick = () => App.recordBoth();
 $('both').hidden = !App.hasBoth();
-const KINDS = [['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang'], ['slow', 'Slow motion'], ['fast', 'Fast forward']];
+const KINDS = [['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['calm', 'Skip highlights if little happens'], ['boomerang', 'Boomerang'], ['slow', 'Slow motion'], ['fast', 'Fast forward']];
 /** The kinds that are switched off. */
 const off = new Set((() => { try { return JSON.parse(localStorage.off || '[]'); } catch { return []; } })());
 $('kinds').append(...KINDS.map(([k, name]) => {
   const l = el('label'), i = el('input'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.id = 'k-' + k; i.checked = !off.has(k); l.append(name, i);
-  i.onchange = () => { i.checked ? off.delete(k) : off.add(k); try { localStorage.off = JSON.stringify([...off]); } catch {} $('k-music').disabled = off.has('highlight'); };
+  i.onchange = () => { i.checked ? off.delete(k) : off.add(k); try { localStorage.off = JSON.stringify([...off]); } catch {} follows(); };
   return l;
 }));
-$('k-music').disabled = off.has('highlight');
-$('gear').onclick = () => $('opts').showModal(); $('optsDone').onclick = () => $('opts').close();
+/** These mean nothing without highlights. */
+function follows() { for (const k of ['music', 'calm']) $('k-' + k).disabled = off.has('highlight'); }
+follows();
+function drawLengths() {
+  $('lengths').replaceChildren(...[15, 30].map(s => { const b = el('button', '', s + ' seconds'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', App.length() === s); b.onclick = () => { App.setLength(s); drawLengths(); }; return b; }));
+}
+$('report').onclick = () => App.shareReport();
+$('gear').onclick = () => { drawLengths(); $('opts').showModal(); }; $('optsDone').onclick = () => $('opts').close();
 $('now').onclick = () => show('work');
 
 let nano = 'none';
@@ -136,8 +144,28 @@ function showNow() {
   if (!job && opening) { $('nowText').textContent = 'Copying your video'; document.querySelectorAll('.bar i').forEach(i => i.style.width = 0); }
   if (opening) $('empty').hidden = true;
 }
+/** Longer or bigger than this is worth asking about first. */
+const LONG = 180, BIG = 700e6;
+/** Asks before starting on a very long video, one at a time. */
+let askingLong = Promise.resolve();
+async function longOk(t) {
+  if (away || !(t.seconds > LONG || t.bytes > BIG)) return true;
+  const last = askingLong; let done; askingLong = new Promise(ok => { done = ok; });
+  await last; while (answer) await new Promise(r => setTimeout(r, 300));
+  const m = Math.round(t.seconds / 60), what = t.seconds > LONG ? `This video is about ${m} minutes long` : 'This is a very big video';
+  const go = await confirm(`${what}, so it may be slow or too much for your phone. Trimming it first works better.`, 'Not now', 'Make it anyway');
+  done(); return go;
+}
 /** Adds a take to the line. Only the one the person just brought in may change the screen. */
-function add(t) { queue.push(t); if (job) { toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(true); }
+async function add(t) {
+  if (t.seconds > LONG || t.bytes > BIG) if (!await longOk(t)) {
+    // It stays on the home screen, not finished, so nothing is lost.
+    t.why = 'You chose not to make this one yet. It’s a very long video.'; App.writeMeta(t.id, JSON.stringify(t));
+    if (!job && !queue.length) App.working('');
+    if (screen === 'home') drawHome(); return;
+  }
+  queue.push(t); if (job) { toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(true);
+}
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
   if (!t) return;
@@ -209,7 +237,7 @@ async function work(front) {
   // Anything left from an earlier try is made again.
   if (left.length) App.removeFiles(id, left.flatMap(i => [i.name, i.thumb]).join(','));
   job = { ...t, title: '', done: false, why: '', items: [original] };
-  let n = 0, src = null;
+  let n = 0, src = null; const began = Date.now();
   App.working(id); $('arrivals').replaceChildren(); $('stop').disabled = false; stop(false); progress(0.01, 'Opening your video'); showNow();
   if (front) show('work');
   try {
@@ -221,7 +249,7 @@ async function work(front) {
     if (nano === 'ready') App.nanoWarm();
     let nanoSays = '';
     const r = await makeTake(blob, {
-      progress, light: !!t.light, skip: [...off], music: !off.has('music'), taken: t.taken,
+      progress, light: !!t.light, skip: [...off], music: !off.has('music'), evenCalm: off.has('calm'), taken: t.taken,
       judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
         const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best };
@@ -231,13 +259,14 @@ async function work(front) {
       },
     });
     if (job.items.length < 2) throw new Error('nothing');
-    Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, hdr: r.hdr, done: true }); writeMeta(job);
+    Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, calm: r.calm, hdr: r.hdr, done: true }); writeMeta(job);
+    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
     const done = job; job = null;
     App.ended(id, 'Your take is ready');
     if (r.failed.length) toast("Some items couldn't be made on this phone");
     if (screen === 'work' && !queue.length) openTake(done); else if (!r.failed.length) toast('Your take is ready');
   } catch (e) {
-    console.warn('take failed', e?.stack || e);
+    console.warn('take failed', e?.stack || e); note(() => `take failed after ${Math.round((Date.now() - began) / 1000)} s: ${e?.message || e}`);
     const t = job, m = e?.message || ''; job = null;
     const why = m === 'storage' ? 'Your phone is out of space.' : m === 'stopped' ? 'You stopped this one.' : m === 'nothing' ? 'Nothing could be made from that video.' : /^[A-Z].*\.$/.test(m) ? m : 'Something went wrong with that video.';
     // A video that's also in the gallery needn't stay here with nothing to show. A recording always stays.
@@ -258,8 +287,9 @@ $('stop').onclick = async () => { if (await confirm('Stop making this take? What
 /** Under the top pick: who chose it. */
 function showBy() {
   const { t, i } = open;
-  $('by').textContent = !t.items[i]?.best ? '' : asking === t.id ? 'Asking Gemini Nano for its favourite' : t.nano ? 'Chosen by Gemini Nano'
+  const who = !t.items[i]?.best ? '' : asking === t.id ? 'Asking Gemini Nano for its favourite' : t.nano ? 'Chosen by Gemini Nano'
     : t.later ? 'Gemini Nano hasn’t looked at these yet' : t.nanoSays ? 'Gemini Nano didn’t help: ' + t.nanoSays : '';
+  $('by').textContent = [who, t.items[i]?.best && t.calm ? 'No highlights this time, as little happened' : ''].filter(Boolean).join('. ');
 }
 function openTake(t, at = 0) {
   show('take'); pick(null); open = { t, i: -1 };
@@ -307,7 +337,7 @@ function hold(c, then) {
 function pick(items) {
   picked = items; const on = !!items, none = on && !items.length;
   $('film').classList.toggle('picking', on); $('select').textContent = on ? 'Done' : 'Select'; $('bin').hidden = on;
-  $('saveAll').textContent = on ? 'Delete' : 'Save all'; for (const b of ['share', 'save', 'saveAll']) $(b).disabled = none;
+  $('saveAll').textContent = on ? 'Delete' : 'Save all'; for (const b of ['share', 'save', 'saveAll']) $(b).disabled = none; $('edit').disabled = on && items.length !== 1;
   if (!open) return;
   [...$('film').children].forEach((c, k) => on ? c.setAttribute('aria-pressed', items.includes(open.t.items[k])) : c.removeAttribute('aria-pressed'));
   $('takeTitle').textContent = on ? `${items.length} selected` : open.t.title || when(open.t.created);
@@ -345,6 +375,7 @@ $('grab').onclick = async () => {
 };
 
 $('share').onclick = () => App.share(open.t.id, (picked || [open.t.items[open.i]]).map(i => i.name).join(','));
+$('edit').onclick = () => { quiet(); App.edit(open.t.id, (picked || [open.t.items[open.i]])[0].name); };
 async function save(items) {
   const b = [$('save'), $('saveAll')], { t } = open; b.forEach(x => x.disabled = true);
   const names = (await ask('save', t.id, items.map(i => i.name).join(','), String(t.taken || t.created))).split(','); b.forEach(x => x.disabled = false);

@@ -119,6 +119,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Report.open(this)
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debug)
         capture = savedInstanceState?.getString("capture")?.let { File(recordings, it) }
@@ -304,15 +305,27 @@ class MainActivity : ComponentActivity() {
     private fun record() { if (capture == null && !filming && allowed("record", Manifest.permission.CAMERA)) openCamera() }
 
     private fun openCamera() {
+        // What the camera app will use isn't known, so this is generous.
+        if (filesDir.usableSpace < 300_000_000 + 20_000_000L * LensActivity.seconds(this)) return problem("Your phone is nearly out of space. Free some up before recording.")
         val file = File(recordings, "recording-${System.currentTimeMillis()}.mp4").apply { createNewFile() }
         capture = file
         val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
         val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
-            .putExtra(MediaStore.EXTRA_OUTPUT, uri).putExtra(MediaStore.EXTRA_DURATION_LIMIT, 15).putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+            .putExtra(MediaStore.EXTRA_OUTPUT, uri).putExtra(MediaStore.EXTRA_DURATION_LIMIT, LensActivity.seconds(this)).putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
             .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = ClipData.newRawUri("", uri)
         runCatching { camera.launch(intent) }.onFailure { capture = null; file.delete(); problem("No camera app answered.") }
     }
+
+    /** Opens one item in an editing app, which saves its own copy. */
+    private fun edit(id: String, name: String) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", takes.file(id, name))
+        val intent = Intent(Intent.ACTION_EDIT).setDataAndType(uri, Takes.mimeOf(name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = ClipData.newRawUri("", uri)
+        runCatching { startActivity(Intent.createChooser(intent, null)) }.onFailure { problem("No app on this phone can edit that.") }
+    }
+
+    private fun shareReport() = startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Report.text(this)), null))
 
     private fun share(id: String, names: List<String>) {
         val uris = ArrayList(names.map { FileProvider.getUriForFile(this, "$packageName.files", takes.file(id, it)) })
@@ -343,6 +356,9 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun recordBoth() = runOnUiThread { filmBoth() }
         /** Whether this phone can film with two rear lenses at once. */
         @JavascriptInterface fun hasBoth(): Boolean = Lenses.find(this@MainActivity) != null
+        /** How long recordings can be, in seconds. The two-lens camera's own button changes the same setting. */
+        @JavascriptInterface fun length(): Int = LensActivity.seconds(this@MainActivity)
+        @JavascriptInterface fun setLength(seconds: Int) = LensActivity.settings(this@MainActivity).edit().putInt("seconds", seconds).apply()
         @JavascriptInterface fun pick() = runOnUiThread { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }
         @JavascriptInterface fun list(): String = takes.list()
         @JavascriptInterface fun remove(id: String) = takes.delete(id)
@@ -350,6 +366,10 @@ class MainActivity : ComponentActivity() {
             FileOutputStream(takes.file(id, name), append).use { it.write(Base64.decode(base64, Base64.DEFAULT)) }; true
         }.getOrElse { Log.w("SingleTake", "write", it); false }
         @JavascriptInterface fun share(id: String, names: String) = runOnUiThread { this@MainActivity.share(id, names.split(',')) }
+        @JavascriptInterface fun edit(id: String, name: String) = runOnUiThread { this@MainActivity.edit(id, name) }
+        /** Technical details for the report. Nothing about what's in a video. */
+        @JavascriptInterface fun note(text: String) = Report.add(text)
+        @JavascriptInterface fun shareReport() = runOnUiThread { this@MainActivity.shareReport() }
         @JavascriptInterface fun writeMeta(id: String, json: String): Boolean = runCatching { takes.writeMeta(id, json); true }
             .getOrElse { Log.w("SingleTake", "write", it); false }
         @JavascriptInterface fun removeFiles(id: String, names: String) = takes.deleteFiles(id, names.split(','))
@@ -399,7 +419,7 @@ class MainActivity : ComponentActivity() {
     private inner class Client : WebViewClient() {
         /** The page runs in its own process, which Android stops if a video needs too much memory. Start a new one. */
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            Log.w("SingleTake", "page gone, crashed=${detail.didCrash()}")
+            Report.add("page gone, crashed=${detail.didCrash()}, ${if (working != "") "while making a take" else "idle"}, ${Report.heat(this@MainActivity)}")
             (view.parent as? ViewGroup)?.removeView(view)
             view.destroy()
             if (view === web) {
