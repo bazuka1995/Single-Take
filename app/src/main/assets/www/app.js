@@ -280,7 +280,7 @@ async function work(front) {
   // Anything left from an earlier try is made again.
   if (left.length) App.removeFiles(id, left.flatMap(i => [i.name, i.thumb]).join(','));
   job = { ...t, title: '', done: false, why: '', items: [original] };
-  let n = 0, src = null; const began = Date.now();
+  let n = 0, src = null, ready = 0; const began = Date.now();
   App.working(id); $('arrivals').replaceChildren(); $('stop').disabled = false; stop(false); progress(0.01, 'Opening your video'); showNow();
   if (front) show('work');
   try {
@@ -290,7 +290,7 @@ async function work(front) {
     // Nano may still be starting up, or may have arrived since. Don't wait long for it.
     if (nano !== 'ready') await Promise.race([checkNano(), new Promise(r => setTimeout(r, 3000))]);
     if (nano === 'ready') App.nanoWarm();
-    let nanoSays = '';
+    let nanoSays = ''; ready = Date.now() - began;
     const r = await makeTake(blob, {
       progress, light: !!t.light, skip: [...off], music: !off.has('music'), evenCalm: off.has('calm'), taken: t.taken,
       wide: t.wide && { shift: t.wide.shift, get: async () => (await fetch(url(id, t.wide.name))).blob() },
@@ -304,7 +304,9 @@ async function work(front) {
     });
     if (job.items.length < 2) throw new Error('nothing');
     Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, calm: r.calm, hdr: r.hdr, done: true }); writeMeta(job);
-    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; seconds: ${timings()}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
+    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
+    // On a line of its own, as the report cuts long ones short.
+    note(() => `seconds: getting ready ${(ready / 1000).toFixed(1)}, ${timings()}`);
     const done = job; job = null;
     App.ended(id, 'Your take is ready');
     if (r.failed.length) toast("Some items couldn't be made on this phone");

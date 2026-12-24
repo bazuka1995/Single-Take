@@ -7,11 +7,19 @@ import { compose, styleFor, beatOf } from './music.js';
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const even = v => Math.max(2, Math.round(v / 2) * 2);
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; };
-/** Seconds spent on each part of the take, for the test report. `spend` adds the time since `from` to a part and gives the time now. */
-let spent = {};
-const spend = (part, from) => { const now = performance.now(); spent[part] = (spent[part] || 0) + (now - from) / 1000; return now; };
-/** What each part took. Asking also clears it, so a take that fails before it starts doesn't show the times of the one before. */
-export const timings = () => { const all = Object.entries(spent); spent = {}; return all.map(([k, s]) => `${k} ${s.toFixed(1)}`).join(', ') || 'none'; };
+/** Seconds spent on each part of the take, for the test report. A part spent during a job is kept in that job's `parts`. */
+let spent = {}, during = null;
+const tally = (all, part, s) => { const p = all[part] ??= { s: 0, n: 0, parts: {} }; p.s += s; p.n++; return p; };
+/** Adds the time since `from` to a part and gives the time now. */
+const spend = (part, from) => { const now = performance.now(); tally(during?.parts || spent, part, (now - from) / 1000); return now; };
+/**
+ * What each part took and, if more than once, how often: `Reverse 12.1 (decoding 4.0 x120, encoding 6.2 x120)`. What a job's parts don't add up to
+ * is its own. Asking also clears it, so a take that fails before it starts doesn't show the times of the one before.
+ */
+export const timings = () => {
+  const line = (all, least = 0) => Object.entries(all).filter(([, p]) => p.s >= least).map(([k, p]) => { const inside = line(p.parts, 0.05); return `${k} ${p.s.toFixed(1)}${p.n > 1 ? ' x' + p.n : ''}${inside && ` (${inside})`}`; }).join(', ');
+  const all = line(spent); spent = {}; return all || 'none';
+};
 async function toBlob(c, q = 0.94) {
   const at = performance.now();
   try { return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Could not write photo')), 'image/jpeg', q)); } finally { spend('writing JPEGs', at); }
@@ -30,7 +38,7 @@ export const pauseMaking = on => {
   if (!on && gate) { gate = null; release(); }
 };
 /** Waits out a pause. Fails if the take was stopped. */
-export const rest = async () => { while (gate) await gate; check(); };
+export const rest = async () => { if (gate) { const at = performance.now(); while (gate) await gate; spend('paused', at); } check(); };
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.height)), c = canvas(img.width * k, img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return toBlob(c, 0.82); };
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
@@ -67,8 +75,19 @@ const sinkFor = (src, longest, poolSize = 0, forClip = false) => {
   let { w, h } = fitSize(src, longest);
   // Some phones' encoders only take sizes that divide by 16. 1080 becomes 1088, a stretch too small to see.
   if (forClip) { w = Math.max(16, Math.round(w / 16) * 16); h = Math.max(16, Math.round(h / 16) * 16); }
-  return Object.assign(new MB.CanvasSink(src.video, { width: w, height: h, fit: 'fill', poolSize }), { w, h });
+  const sink = Object.assign(new MB.CanvasSink(src.video, { width: w, height: h, fit: 'fill', poolSize }), { w, h });
+  for (const k of ['canvases', 'canvasesAtTimestamps']) { const all = sink[k]; sink[k] = (...a) => timed(all.apply(sink, a)); }
+  return sink;
 };
+/** How long the clip being made has waited for frames, in milliseconds. */
+let waited = 0;
+/** The same frames, with the wait for each counted as decoding. */
+const timed = frames => ({
+  next: async () => { const at = performance.now(); try { return await frames.next(); } finally { waited += spend('decoding', at) - at; } },
+  return: v => frames.return(v), [Symbol.asyncIterator]() { return this; },
+});
+/** One frame at full size. Close it straight after use. */
+const sampleAt = async (sink, t) => { const at = performance.now(); try { return await sink.getSample(t); } finally { spend('decoding', at); } };
 
 // ---------- Looking at the video ----------
 
@@ -214,7 +233,8 @@ async function isFace(ai, cv, [x, y, w, h], meshSure) {
     const s = Math.max(w * cv.width, h * cv.height) * wide;
     lookCtx.fillStyle = '#777'; lookCtx.fillRect(0, 0, LOOK, LOOK);
     lookCtx.drawImage(cv, (x + w / 2) * cv.width - s / 2, (y + h / 2) * cv.height - s / 2, s, s, 0, 0, LOOK, LOOK);
-    const r = await ai.detect(look).catch(() => null);
+    ai.config.face.emotion.enabled = false; // Only whether it's a face matters here.
+    const r = await ai.detect(look).catch(() => null); ai.config.face.emotion.enabled = true;
     if (!r || r.error) return true; // Losing a real face is worse than keeping a wheel.
     if (r.face.some(f => f.boxScore > (meshSure ? 0.55 : 0.7) && middle(f.boxRaw))) return true;
   }
@@ -239,25 +259,26 @@ export async function analyse(src, tick = () => {}) {
   const sink = sinkFor(src, 640, 2), frames = [];
   let i = 0, prev = null, objects = [], faces = [], looked = 0;
   for await (const got of sink.canvasesAtTimestamps(times)) {
-    const t = times[i]; at = spend('reading frames', at);
+    const t = times[i]; at = performance.now();
     if (got) {
       const m = measure(got.canvas), move = prev ? compare(prev, m) : { amount: 0, x: 0.5, y: 0.5 };
       const seen = i % every === 0, own = prev ? ownMove(prev, m) : 0; at = spend('measuring', at);
       if (ai && seen) {
         // Things and people change slowly, so looking for them every third frame is enough.
         const things = i % (3 * every) === 0; ai.config.object.enabled = things && !finder.ready();
-        const r = await ai.detect(got.canvas).catch(() => null);
-        faces = await facesOf(ai, r, got.canvas); if (r) looked++;
+        const part = name => { if (i) at = spend(name, at); }; // The first one also gets the models ready.
+        const r = await ai.detect(got.canvas).catch(() => null); part('finding faces');
+        faces = await facesOf(ai, r, got.canvas); if (r) looked++; part('checking faces');
         if (things && finder.ready()) objects = await finder.find(got.canvas).catch(e => { console.warn('Finder stopped', e); finder.unload(); return []; });
         // Human's own finder is less sure of itself: 0.35 there is about as good as 0.45 here.
         else if (things) objects = (r?.object || []).map(o => ({ label: o.label, score: Math.min(1, o.score * 1.3), x: o.boxRaw[0], y: o.boxRaw[1], w: o.boxRaw[2], h: o.boxRaw[3] }));
-        at = spend(i ? 'AI' : 'first AI look', at); // The first one also gets the models ready.
+        if (!i) at = spend('first AI look', at); else if (things) part('finding things');
       }
       frames.push({ i, t, m, move, own, faces, objects, seen });
       prev = m;
     }
     tick(++i / count);
-    await breathe(); await rest(); at = performance.now();
+    await breathe(); await rest();
   }
   if (!frames.length) throw new Error("Couldn't read any frames from that video.");
   if (frames[1]) frames[0].move = frames[1].move;
@@ -396,12 +417,13 @@ function crisp(cv, box) {
 
 /**
  * The sharpest frame right around a chosen moment, since the first look skips frames. Sharpness is judged on the subject,
- * and a neighbour with people in it is only used if their eyes and smiles are still as good.
+ * and a neighbour with people in it is only used if their eyes and smiles are still as good. `keep` leaves its picture in `view`.
  */
-async function refine(src, f, step) {
+async function refine(src, f, step, keep = false) {
   const sink = sinkFor(src, 640), r = Math.min(step * 0.6, 0.12), near = [], sub = subjectOf(f), box = sub && sub.kind !== 'action' ? sub : null;
-  for await (const g of sink.canvases(Math.max(src.start, f.t - r), Math.min(src.end, f.t + r + 0.001)))
-    near.push({ t: g.timestamp, canvas: g.canvas, s: crisp(g.canvas, box) * (1 - 0.05 * Math.abs(g.timestamp - f.t) / r) });
+  for await (const g of sink.canvases(Math.max(src.start, f.t - r), Math.min(src.end, f.t + r + 0.001))) {
+    const at = performance.now(); near.push({ t: g.timestamp, canvas: g.canvas, s: crisp(g.canvas, box) * (1 - 0.05 * Math.abs(g.timestamp - f.t) / r) }); spend('measuring', at);
+  }
   if (!near.length) return f;
   // The frame that was on screen at f.t is the last one that started before it.
   const own = near.filter(n => n.t <= f.t + 0.001).pop() || near[0], mood = a => a.reduce((n, x) => n + x.eyes + 0.9 * x.smile + 0.7 * x.facing, 0) / (a.length || 1);
@@ -410,10 +432,11 @@ async function refine(src, f, step) {
     if (n === own || n.s < own.s * 1.08) break;
     if (!f.faces.length || !human) { best = { ...f, t: n.t }; break; }
     human.config.object.enabled = false;
-    const faces = await facesOf(human, await human.detect(n.canvas).catch(() => null), n.canvas);
+    const at = performance.now(), faces = await facesOf(human, await human.detect(n.canvas).catch(() => null), n.canvas); spend('finding faces', at);
     if (faces.length >= f.faces.length && mood(faces) >= mood(f.faces) - 0.12 && Math.min(...faces.map(x => x.eyes)) >= Math.min(...f.faces.map(x => x.eyes)) - 0.2) { best = { ...f, t: n.t, faces }; break; }
   }
-  near.forEach(n => { n.canvas.width = 0; });
+  if (keep) best.view = near.find(n => n.t === best.t).canvas;
+  near.forEach(n => { if (n.canvas !== best.view) n.canvas.width = 0; });
   return best;
 }
 
@@ -541,9 +564,11 @@ async function encodeAs(kind, w, h, fps, draw, audio) {
     await output.start();
     const sound = a ? a.add(audio).then(() => a.close()) : null;
     sound?.catch(() => {});
-    let n = 0, poster = null, at = performance.now();
-    for await (const _ of draw(ctx, w, h)) { spend('clip frames', at); await rest(); if (!n) poster = await thumb(c); at = performance.now(); await v.add(n / fps, 1 / fps); n++; at = spend('encoding', at); }
-    at = spend('clip frames', at); v.close(); await sound;
+    // Drawing is what's left of the wait for each frame. The graphics chip may do some of it later, and then it counts as encoding.
+    let n = 0, poster = null, at = performance.now(); waited = 0;
+    const drawn = () => { spend('drawing', at + waited); waited = 0; };
+    for await (const _ of draw(ctx, w, h)) { drawn(); await rest(); if (!n) poster = await thumb(c); at = performance.now(); await v.add(n / fps, 1 / fps); n++; at = spend('encoding', at); }
+    drawn(); at = performance.now(); v.close(); await sound;
     if (!n) throw new Error('No frames');
     await output.finalize(); spend('finishing clips', at);
     return { blob: new Blob([output.target.buffer], { type: 'video/mp4' }), poster };
@@ -578,17 +603,32 @@ async function boomerang(src, A) {
   }).finally(() => hold.forEach(c => { c.width = c.height = 0; }));
 }
 
-/** The liveliest few seconds played backwards. Only a third of a second is held in memory at a time. */
-async function reverse(src, A, longest) {
-  const s = busiest(A.frames, Math.min(4, src.duration)), fps = 30, HOLD = 10, sink = sinkFor(src, longest, HOLD, true);
-  const times = Array.from({ length: Math.max(4, Math.round((Math.min(s.b, src.end) - s.a) * fps)) }, (_, i) => s.a + i / fps).filter(t => t < src.end);
+/** The times in the video that decoding can start from, over one stretch. Without them things only take longer. */
+async function keyTimes(src, from, to) {
+  const packets = new MB.EncodedPacketSink(src.video), only = { metadataOnly: true }, keys = [];
+  try { for (let p = await packets.getKeyPacket(from, only); p && p.timestamp <= to; p = await packets.getNextKeyPacket(p, only)) keys.push(p.timestamp); } catch (e) { console.warn('key frames', e); }
+  return keys;
+}
+/**
+ * Where to begin the piece of `times` that ends before `end`, to play backwards. Each piece is decoded from the key frame before it, so it begins
+ * right at one if it can: a piece that begins just before one has everything since the key frame before that decoded too.
+ */
+export function pieceFrom(times, keys, end, most) {
+  const least = Math.max(0, end - most);
+  for (let i = Math.max(1, least); i < end; i++) if (keys.some(k => k > times[i - 1] && k <= times[i])) return i;
+  return least;
+}
+/** The liveliest few seconds played backwards. Only `most` frames are held in memory at a time. */
+async function reverse(src, A, longest, most) {
+  const s = busiest(A.frames, Math.min(4, src.duration)), fps = 30, sink = sinkFor(src, longest, most, true), used = new Set();
+  const times = Array.from({ length: Math.max(4, Math.round((Math.min(s.b, src.end) - s.a) * fps)) }, (_, i) => s.a + i / fps).filter(t => t < src.end), keys = await keyTimes(src, times[0], times.at(-1));
   return encode(sink.w, sink.h, fps, async function* (ctx) {
-    for (let end = times.length; end > 0; end -= HOLD) {
-      const held = [];
-      for await (const g of sink.canvasesAtTimestamps(times.slice(Math.max(0, end - HOLD), end))) if (g) held.push(g.canvas);
+    for (let end = times.length, from; end > 0; end = from) {
+      const held = []; from = pieceFrom(times, keys, end, most);
+      for await (const g of sink.canvasesAtTimestamps(times.slice(from, end))) if (g) { held.push(g.canvas); used.add(g.canvas); }
       for (const c of held.reverse()) { ctx.drawImage(c, 0, 0); yield; }
     }
-  });
+  }).finally(() => used.forEach(c => { c.width = c.height = 0; }));
 }
 
 /** When to take each frame of the fast forward: `speed` times as fast, easing down to `slow` times between `a` and `b`. */
@@ -702,7 +742,7 @@ async function highlights(src, A, longest, shots, wantMusic, W) {
     p.wide = n && W.has(p.a, p.a + (n - 1) / fps) ? n : 0;
   }
   const share = W && wideShare([], W.width, W.height), wideSink = W && sinkFor(W, longest / share, 3);
-  const sink = sinkFor(src, longest, 3, true), sound = await soundOf(src, parts, total, wantMusic ? style : null).catch(e => { console.warn('sound', e); return null; });
+  const sink = sinkFor(src, longest, 3, true), soundAt = performance.now(), sound = await soundOf(src, parts, total, wantMusic ? style : null).catch(e => { console.warn('sound', e); return null; }); spend('sound', soundAt);
   const old = canvas(sink.w, sink.h), oldCtx = old.getContext('2d');
   return encode(sink.w, sink.h, fps, async function* (ctx, w, h) {
     for (const [pi, p] of parts.entries()) {
@@ -753,11 +793,11 @@ async function wideViews(W, shots, step, most, use) {
     if (had.length >= most) break;
     await rest(); if (!W.has(f.t, f.t)) continue;
     // With faces it stays at the very moment that was picked, or someone may blink. Otherwise the sharpest one nearby.
-    const t = f.faces.length ? W.at(f.t) : (await refine(W, { ...f, t: W.at(f.t), faces: [], objects: [] }, step)).t, got = await little.getCanvas(t);
-    if (!got) continue;
-    const look = { m: measure(got.canvas), faces: [], objects: [] }, share = wideShare(finder.ready() ? await finder.find(got.canvas).catch(() => []) : [], W.width, W.height, f.faces.length);
+    const { t, view } = f.faces.length ? { t: W.at(f.t) } : await refine(W, { ...f, t: W.at(f.t), faces: [], objects: [] }, step, true), pic = view || (await little.getCanvas(t))?.canvas;
+    if (!pic) continue;
+    const look = { m: measure(pic), faces: [], objects: [] }, share = wideShare(finder.ready() ? await finder.find(pic).catch(() => []) : [], W.width, W.height, f.faces.length);
     if (!share || had.some(h => alike(h, look, 2))) continue;
-    const sample = await full.getSample(t); if (!sample) continue;
+    const sample = await sampleAt(full, t); if (!sample) continue;
     const img = canvas(W.width, W.height * share);
     try { sample.draw(img.getContext('2d'), 0, 0, W.width, W.height); } finally { sample.close(); }
     had.push(look); await use(img); img.width = img.height = 0; await breathe();
@@ -796,7 +836,7 @@ export function applyVerdict(shots, v) {
  * there is one: { get, shift }, where `get` gives its blob.
  */
 export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, wide = null, taken = null, progress = () => {} }) {
-  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; let at = performance.now();
+  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
   const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
   const src = await open(blob), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
@@ -811,14 +851,16 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   const photo = async (kind, title, c, extra) => emit({ kind, title, type: 'photo', width: c.width, height: c.height, blob: await toBlob(c), thumb: await thumb(c), ...extra });
   const clip = (kind, title, r) => emit({ kind, title, type: 'video', blob: r.blob, thumb: r.poster });
 
+  // 13 frames of the reverse take no more memory than a boomerang does. Without one, it holds fewer, so it never needs more than the rest.
+  const most = calm || skip.includes('boomerang') ? 10 : 13;
   const W = wide && !light && !skip.includes('wide') ? await openWide(wide) : null;
   // A full-size 4K picture is 33 MB, so each is kept as a JPEG and only one is opened at a time.
   let shots = [], title = '', judged = false; const full = new MB.VideoSampleSink(src.video), size = light ? fitSize(src, 1920) : { w: src.width, h: src.height };
-  const opened = async (s, use) => { const img = await createImageBitmap(s.blob); try { return await use(img); } finally { img.close(); } };
+  const opened = async (s, use) => { const at = performance.now(), img = await createImageBitmap(s.blob); spend('opening photos', at); try { return await use(img); } finally { img.close(); } };
   job('Picking your best shots', async () => {
     const small = [];
     for (const first of best) {
-      const f = await refine(src, first, A.step), sample = await full.getSample(f.t);
+      const f = await refine(src, first, A.step), sample = await sampleAt(full, f.t);
       if (!sample) continue;
       const img = canvas(size.w, size.h);
       try { sample.draw(img.getContext('2d'), 0, 0, img.width, img.height); } finally { sample.close(); }
@@ -837,7 +879,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   if (W) job('Looking at the wide view', () => wideViews(W, shots, A.step, calm ? 1 : 2, img => photo('wide', 'Wide view', img)));
   if (around) {
     job('Trying some looks', async () => opened(shots[0], img => photo('filter', 'Black and white', styled(img, 'mono'))), 'filter');
-    job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest)), 'reverse');
+    job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest, most)), 'reverse');
   }
   if (!calm) {
     job('Cropping in', async () => {
@@ -857,7 +899,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
     job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
     if (src.duration >= 5) job('Cutting a highlight clip', async () => clip('highlight', 'Highlights', await highlights(src, A, longest, shots, music, W)), 'highlight');
     job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
-    job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest)), 'reverse');
+    job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest, most)), 'reverse');
     if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
   }
   if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, A, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r); }, 'fast');
@@ -865,8 +907,8 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   const clips = 4; let done = 0;
   const weight = j => /shots|Crop|looks|collage|wide/i.test(j[0]) ? 1 : clips, total = jobs.reduce((n, j) => n + weight(j), 0);
   for (const j of jobs) {
-    progress(0.5 + 0.5 * done / total, j[0]); at = performance.now();
-    try { await j[1](); } catch (e) { if (ENDS.has(e?.message)) throw e; console.warn(j[0], e); failed.push(j[0] + ': ' + (e?.message || e)); } finally { spend(j[0], at); }
+    progress(0.5 + 0.5 * done / total, j[0]); at = performance.now(); during = { parts: {} };
+    try { await j[1](); } catch (e) { if (ENDS.has(e?.message)) throw e; console.warn(j[0], e); failed.push(j[0] + ': ' + (e?.message || e)); } finally { const { parts } = during; during = null; spend(j[0], at); Object.assign(spent[j[0]].parts, parts); }
     done += weight(j); await breathe(); await rest();
   }
   progress(1, 'Done');
