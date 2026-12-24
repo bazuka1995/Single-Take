@@ -245,10 +245,11 @@ class MainActivity : ComponentActivity() {
         recording?.let { copying.add(it.name) }
         copies++; keepGoing()
         scope.launch {
+            var added: String? = null
             try {
                 val take = withContext(Dispatchers.IO) {
                     val take = takes.add(open(), ext, recording != null)
-                    val id = take.getString("id")
+                    val id = take.getString("id").also { added = it }
                     val item = take.getJSONArray("items").getJSONObject(0)
                     if (recording != null) {
                         runCatching { takes.saveToGallery(id, item.getString("name"), take.getLong("taken")) }
@@ -261,12 +262,13 @@ class MainActivity : ComponentActivity() {
                     take
                 }
                 handed = true
+                added?.let(takes::ready)
                 send("video", take)
             } catch (e: Exception) {
                 Log.w("SingleTake", "import", e)
                 val full = generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
                 problem(if (e.message == "too long") "That video is too big. Trim it first." else if (full) "Your phone is out of space." else "That video couldn't be opened.")
-            } finally { recording?.let { copying.remove(it.name) }; copies--; if (!isDestroyed) keepGoing() }
+            } finally { added?.let(takes::ready); recording?.let { copying.remove(it.name) }; copies--; if (!isDestroyed) keepGoing() }
         }
     }
 

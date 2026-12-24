@@ -354,7 +354,9 @@ let picked = null;
 /** Calls `then` on a long press, and swallows the tap that ends it. */
 function hold(c, then) {
   let timer, fired;
-  c.addEventListener('pointerdown', () => { fired = false; timer = setTimeout(() => { fired = true; then(); }, 450); });
+  c.addEventListener('pointerdown', e => { if (!e.isPrimary || e.button) return; fired = false; clearTimeout(timer); timer = setTimeout(() => { if (!c.isConnected) return; fired = true; then(); }, 450); });
+  // Or letting go would tap whatever has appeared under the finger, such as Delete.
+  c.addEventListener('touchend', e => { if (fired) e.preventDefault(); });
   for (const e of ['pointerup', 'pointercancel', 'pointerleave']) c.addEventListener(e, () => clearTimeout(timer));
   c.addEventListener('click', e => { const was = fired; fired = false; if (was && e.detail) e.stopImmediatePropagation(); }, true); // A keyboard or TalkBack clicks without a touch.
   c.addEventListener('contextmenu', e => e.preventDefault());
@@ -371,6 +373,7 @@ $('select').onclick = () => pick(picked ? null : [open.t.items[open.i]]);
 const gone = (recording, wide) => (recording && wide ? 'The recording and its wide-angle video aren’t in your gallery, so they' : recording ? 'The recording isn’t in your gallery, so it' : 'The wide-angle video isn’t in your gallery, so it') + ' will be gone for good.';
 async function removeItems(items) {
   const { t } = open, original = items.find(i => i.kind === 'original');
+  if (saving.has(t.id)) return toast('Still saving to your gallery');
   if (original && t.done === false) return toast('The original is needed to finish this take');
   const only = original && t.camera && !original.saved, all = items.length === t.items.length;
   // The wide-angle video goes with the original it was filmed beside.
@@ -401,9 +404,11 @@ $('grab').onclick = async () => {
 
 $('share').onclick = () => App.share(open.t.id, (picked || [open.t.items[open.i]]).map(i => i.name).join(','));
 $('edit').onclick = () => { quiet(); App.edit(open.t.id, (picked || [open.t.items[open.i]])[0].name); };
+/** Takes whose items are being copied to the gallery, so they can't be deleted halfway. */
+const saving = new Set();
 async function save(items) {
-  const b = [$('save'), $('saveAll')], { t } = open; b.forEach(x => x.disabled = true);
-  const names = (await ask('save', t.id, items.map(i => i.name).join(','), String(t.taken || t.created))).split(','); b.forEach(x => x.disabled = false);
+  const b = [$('save'), $('saveAll')], { t } = open; b.forEach(x => x.disabled = true); saving.add(t.id);
+  const names = (await ask('save', t.id, items.map(i => i.name).join(','), String(t.taken || t.created))).split(','); b.forEach(x => x.disabled = false); saving.delete(t.id);
   const done = items.filter(i => names.includes(i.name)), n = done.length; done.forEach(i => { i.saved = true; });
   if (n) App.writeMeta(t.id, JSON.stringify(t));
   toast(n === items.length ? (n === 1 ? 'Saved to your gallery' : `Saved ${n} items to your gallery`) : n ? `Saved ${n} of ${items.length}. Your phone may be low on space.` : "Couldn't save. Your phone may be low on space.");
@@ -415,8 +420,10 @@ $('save').onclick = () => { const all = (picked || [open.t.items[open.i]]).filte
 $('saveAll').onclick = () => { if (picked) return removeItems(picked); const all = unsaved(open.t); all.length ? save(all) : toast('Everything is already in your gallery'); };
 /** Asks, then deletes a whole take: the bin in a take, or a long press on the home screen. */
 async function removeTake(t) {
+  if (saving.has(t.id)) return toast('Still saving to your gallery');
+  const name = `“${t.title || when(t.created)}”`;
   const recording = t.camera && t.items.some(i => i.kind === 'original' && !i.saved), wide = t.wide && !t.wide.saved;
-  if (await confirm(recording || wide ? `Delete this take? ${gone(recording, wide)}` : 'Delete this take? Anything you saved to your gallery stays there.', 'Keep', 'Delete')) { App.remove(t.id); show('home'); }
+  if (await confirm(recording || wide ? `Delete ${name}? ${gone(recording, wide)}` : `Delete ${name}? Anything you saved to your gallery stays there.`, 'Keep', 'Delete')) { App.remove(t.id); show('home'); }
 }
 $('bin').onclick = () => removeTake(open.t);
 $('ask').querySelectorAll('button').forEach(b => b.onclick = () => answer?.(b.value === 'yes'));

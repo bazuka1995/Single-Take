@@ -69,11 +69,12 @@ class Takes(private val context: Context) {
             writeMeta(id, take.toString())
             return take
         } catch (e: Throwable) {
-            delete(id); throw e
-        } finally {
-            copying.remove(id)
+            delete(id); copying.remove(id); throw e
         }
     }
+
+    /** The take [add] made may be listed now: nothing more is being copied for it. */
+    fun ready(id: String) { copying.remove(id) }
 
     /** A take.json with nothing made yet. */
     private fun describe(id: String, camera: Boolean): JSONObject {
