@@ -115,12 +115,13 @@ private class Guide(c: Context) : View(c) {
 }
 
 /**
- * Records the normal and the wide-angle lens at the same time. The normal one ends up in files/camera, like any other
- * recording, and the wide one in files/lenses under the same name. The result's "file" is that name.
+ * Records the normal and the wide-angle lens at the same time, or only the normal one. That one ends up in files/camera,
+ * like any other recording, and the wide one in files/lenses under the same name. The result's "file" is that name, or
+ * its "phone" says to open the phone's own camera instead.
  */
 class LensActivity : ComponentActivity() {
-    private class Plan(val size: Size, val fps: Int, val steady: Int, val shared: Boolean) {
-        override fun toString() = "$size $fps fps, steady ${mapOf(OFF to "off", 1 to "by recording", 2 to "by preview")[steady] ?: steady}, ${if (shared) "shared" else "own"} preview"
+    private class Plan(val size: Size, val fps: Int, val steady: Int, val shared: Boolean, val wide: Boolean) {
+        override fun toString() = "$size $fps fps, steady ${mapOf(OFF to "off", 1 to "by recording", 2 to "by preview")[steady] ?: steady}, ${if (shared) "shared" else "own"} preview${if (wide) "" else ", one lens"}"
     }
 
     private val manager by lazy { getSystemService(CameraManager::class.java) }
@@ -153,6 +154,8 @@ class LensActivity : ComponentActivity() {
     private var dropped = false
     private var fast = false
     private var steady = true
+    /** Whether the wide-angle lens should film too. */
+    private var dual = true
     private var began = 0L
     private var longest = 15_000L
     private var tilt = OrientationEventListener.ORIENTATION_UNKNOWN
@@ -171,6 +174,8 @@ class LensActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var quality: TextView
     private lateinit var steadyChip: TextView
+    private lateinit var dualChip: TextView
+    private lateinit var phone: TextView
     private lateinit var close: TextView
     private val turning by lazy { object : OrientationEventListener(this) { override fun onOrientationChanged(degrees: Int) { if (degrees >= 0) { tilt = degrees; follow() } } } }
 
@@ -187,7 +192,7 @@ class LensActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Android ignores "portrait" on the unfolded screen, but not this one. If it turns anyway, the layout still holds still.
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        fast = saved.getBoolean("fast", false); steady = saved.getInt("steady", 1) > 0
+        fast = saved.getBoolean("fast", false); steady = saved.getInt("steady", 1) > 0; dual = saved.getBoolean("dual", true)
         held = (360 - screenTurn()) % 360
         build()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -210,10 +215,11 @@ class LensActivity : ComponentActivity() {
         setPadding(dp(8), dp(8), dp(8), dp(8)); setOnClickListener { tap() }
     }
 
-    private fun chips() = listOf(close, steadyChip, quality, length)
+    private fun chips() = listOf(close, dualChip, steadyChip, quality, length, phone)
 
     private fun relabel() {
-        close.text = "Close"
+        close.text = "Close"; phone.text = "Phone\ncamera"; phone.contentDescription = "Phone camera"
+        dualChip.text = if (dual) "Dual\non" else "Dual\noff"; dualChip.contentDescription = if (dual) "Dual on, the wide-angle lens films too" else "Dual off, only the normal lens films"
         quality.text = if (fast) "1080p\n60" else "4K\n30"; quality.contentDescription = "Quality, " + if (fast) "1080p, 60 frames a second" else "4K, 30 frames a second"
         steadyChip.text = if (steady) "Steady\non" else "Steady\noff"; steadyChip.contentDescription = if (steady) "Steady on" else "Steady off"
         val s = seconds(this); length.text = "$s s"; length.contentDescription = "Stops after $s seconds"
@@ -251,17 +257,20 @@ class LensActivity : ComponentActivity() {
         close = chip("") { finish() }
         quality = chip("") { fast = !fast; saved.edit().putBoolean("fast", fast).apply(); relabel(); restart() }
         steadyChip = chip("") { steady = !steady; saved.edit().putInt("steady", if (steady) 1 else 0).apply(); relabel(); restart() }
+        dualChip = chip("") { dual = !dual; saved.edit().putBoolean("dual", dual).apply(); relabel(); restart() }
+        phone = chip("") { usePhone() }
         length = chip("") { val at = LENGTHS.indexOf(seconds(this)); saved.edit().putInt("seconds", LENGTHS[(at + 1) % LENGTHS.size]).apply(); relabel() }
         guide.setOnClickListener { saved.edit().putBoolean(wholeKey(), !whole(stage.width, stage.height, sideways())).apply(); stage.requestLayout() }
         relabel(); for (v in chips()) v.rotation = -held.toFloat()
         fun row(vararg v: View) = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            v.forEachIndexed { i, c -> addView(c, LinearLayout.LayoutParams(dp(if (c === button) 72 else 60), dp(if (c === button) 72 else 60)).apply { if (i > 0) marginStart = dp(if (c === button || v[i - 1] === button) 40 else 12) }) }
+            v.forEachIndexed { i, c -> addView(c, LinearLayout.LayoutParams(dp(if (c === button) 72 else 60), dp(if (c === button) 72 else 60)).apply { if (i > 0) marginStart = dp(if (c === button || v[i - 1] === button) 40 else 5) }) }
         }
         val inner = FrameLayout(this).apply {
             fun at(gravity: Int) = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity)
-            addView(row(close, steadyChip, quality, length), at(Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
+            addView(row(close, dualChip, steadyChip, quality, length), at(Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(8) })
             addView(guide, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.START).apply { bottomMargin = dp(30); marginStart = dp(24) })
+            addView(phone, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.END).apply { bottomMargin = dp(30); marginEnd = dp(24) })
             addView(button, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24) })
         }
         controls = Turned(this).apply { addView(inner) }
@@ -363,12 +372,13 @@ class LensActivity : ComponentActivity() {
     private fun restart() {
         if (recording || ending) return
         say("Starting the camera")
-        val fast = fast; val steady = steady
+        val fast = fast; val steady = steady; val dual = dual
         work.post {
             val mine = ++round
             shut(); sensor()
             val sizes = listOf(Size(3840, 2160) to 30, Size(1920, 1080) to 60, Size(1920, 1080) to 30, Size(1280, 720) to 30).drop(if (fast) 1 else 0)
-            val plans = sizes.flatMap { (size, fps) -> (stabilisers(steady) + OFF).flatMap { s -> listOf(false, true).map { Plan(size, fps, s, it) } } }
+            // One lens is better than none, if the phone won't take both.
+            val plans = (if (dual) listOf(true, false) else listOf(false)).flatMap { wide -> sizes.flatMap { (size, fps) -> (stabilisers(steady) + OFF).flatMap { s -> listOf(false, true).map { Plan(size, fps, s, it, wide) } } } }
                 // 60 isn't what someone who asked for 4K wants next.
                 .filter { fast || it.fps == 30 }.filter { fits(it) }
             open(mine, plans)
@@ -377,8 +387,8 @@ class LensActivity : ComponentActivity() {
 
     private fun about(id: String?) = manager.getCameraCharacteristics(id ?: lenses.camera)
 
-    /** Whether both lenses offer this size and rate by themselves. Together is only known by trying. */
-    private fun fits(p: Plan) = listOf(lenses.normal, lenses.wide).all { id ->
+    /** Whether the lenses offer this size and rate by themselves. Together is only known by trying. */
+    private fun fits(p: Plan) = (if (p.wide) listOf(lenses.normal, lenses.wide) else listOf(lenses.normal)).all { id ->
         val c = about(id); val map = c[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]
         map?.getOutputSizes(android.media.MediaCodec::class.java)?.contains(p.size) == true && rate(p.fps) != null &&
             map.getOutputMinFrameDuration(android.media.MediaCodec::class.java, p.size) <= 1_010_000_000L / p.fps
@@ -415,8 +425,8 @@ class LensActivity : ComponentActivity() {
     /** Tries each plan until the phone accepts one. */
     private fun setUp(mine: Int, camera: CameraDevice, plans: List<Plan>) {
         if (mine != round) return
-        val p = plans.firstOrNull() ?: return say("This phone can't record both lenses together")
-        val next = { why: Any? -> Report.add("two lenses: no to $p ($why)"); recorder?.release(); recorder = null; setUp(mine, camera, plans.drop(1)) }
+        val p = plans.firstOrNull() ?: return say("The camera didn't start. Use the phone camera instead")
+        val next = { why: Any? -> Report.add("lenses: no to $p ($why)"); recorder?.release(); recorder = null; setUp(mine, camera, plans.drop(1)) }
         // A shared preview has to be the same size as the recording.
         val size = if (p.shared) p.size else about(lenses.normal)[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]!!.getOutputSizes(SurfaceHolder::class.java)
             .filter { it.width * 9 == it.height * 16 && it.width <= 1920 }.maxByOrNull { it.width } ?: return next("no preview size")
@@ -429,17 +439,17 @@ class LensActivity : ComponentActivity() {
         try {
             val folder = File(filesDir, "lenses").apply { mkdirs() }
             name = "recording-${System.currentTimeMillis()}.mp4"
-            val r = TwinRecorder(listOf(File(folder, "$name.normal.part"), File(folder, "$name.wide.part")), p.size.width, p.size.height, p.fps, encoders) { runOnUiThread { stop() } }.also { recorder = it }
+            val r = TwinRecorder(listOfNotNull(File(folder, "$name.normal.part"), if (p.wide) File(folder, "$name.wide.part") else null), p.size.width, p.size.height, p.fps, encoders) { runOnUiThread { stop() } }.also { recorder = it }
             fun output(surface: Surface, lens: String?) = OutputConfiguration(surface).apply { lens?.let { setPhysicalCameraId(it) } }
-            val normal = output(r.surfaces[0], lenses.normal); val wide = output(r.surfaces[1], lenses.wide)
-            val outputs = if (p.shared) listOf(normal.apply { enableSurfaceSharing(); addSurface(screen) }, wide) else listOf(output(screen, lenses.normal), normal, wide)
+            val normal = output(r.surfaces[0], lenses.normal); val wide = if (p.wide) listOf(output(r.surfaces[1], lenses.wide)) else emptyList()
+            val outputs = if (p.shared) listOf(normal.apply { enableSurfaceSharing(); addSurface(screen) }) + wide else listOf(output(screen, lenses.normal), normal) + wide
             val setup = SessionConfiguration(SessionConfiguration.SESSION_REGULAR, outputs, { work.post(it) }, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(s: CameraCaptureSession) {
                     if (mine != round) return s.close()
                     session = s; plan = p; lost = 0; steadied = null; wideSteadied = null; before.clear(); during.clear()
                     try {
                         s.setRepeatingRequest(request(camera, p, listOf(screen)), counter, work)
-                        Report.add("two lenses: using $p, lenses ${lenses.normal} and ${lenses.wide}")
+                        Report.add("lenses: using $p, lenses ${lenses.normal} and ${lenses.wide}")
                         say(ready(p), ready = true)
                     } catch (e: Exception) { session = null; next(e) }
                 }
@@ -451,9 +461,10 @@ class LensActivity : ComponentActivity() {
         } catch (e: Exception) { next(e) }
     }
 
-    private fun ready(p: Plan) = (if (p.size.width == 3840) "4K" else "${p.size.height}p") + " ${p.fps} fps" + (if (steady && p.steady == OFF) ", not steadied" else "") + ". The wide-angle lens records too" +
+    private fun ready(p: Plan) = (if (p.size.width == 3840) "4K" else "${p.size.height}p") + " ${p.fps} fps" + (if (steady && p.steady == OFF) ", not steadied" else "") +
+        (if (p.wide) ". The wide-angle lens records too" else if (dual) ". The wide-angle lens couldn't join in" else "") +
         // Neither way of steadying does anything to the wide lens on a Pixel 10 Pro Fold.
-        (if (p.steady != OFF && lenses.wide != null) ", but isn't steadied" else "") +
+        (if (p.wide && p.steady != OFF && lenses.wide != null) ", but isn't steadied" else "") +
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "" else ". No sound: the microphone isn't allowed"
 
     private fun request(camera: CameraDevice, p: Plan, targets: List<Surface>) = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
@@ -489,8 +500,8 @@ class LensActivity : ComponentActivity() {
     private fun record() {
         if (recording || ending) return
         longest = seconds(this) * 1000L
-        // Two videos, each kept in the app and in the gallery, and room for what's made from them.
-        val room = 4 * (if (fast) TwinRecorder.bitRate(1920, 1080, 60) else TwinRecorder.bitRate(3840, 2160, 30)) / 8L * seconds(this) + 300_000_000
+        // Each video is kept in the app and in the gallery, and what's made from them needs room too.
+        val room = (if (dual) 4 else 2) * (if (fast) TwinRecorder.bitRate(1920, 1080, 60) else TwinRecorder.bitRate(3840, 2160, 30)) / 8L * seconds(this) + 300_000_000
         if (filesDir.usableSpace < room) { say("Not enough space for ${seconds(this)} seconds. Free up %.1f GB".format((room - filesDir.usableSpace) / 1e9 + 0.05), ready = true); return }
         recording = true; button.isEnabled = false
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE // Or the time is read out into the recording.
@@ -527,7 +538,7 @@ class LensActivity : ComponentActivity() {
         work.post {
             runCatching { session?.stopRepeating() }
             val r = recorder; recorder = null
-            Report.add("two lenses: $plan, stabilisation reported $steadied, by the wide lens $wideSteadied, lost $lost, ${Report.heat(this)}")
+            Report.add("lenses: $plan, stabilisation reported $steadied, by the wide lens $wideSteadied, lost $lost, ${Report.heat(this)}")
             plan?.let { Report.add("before: ${before.sum(it.fps)}"); Report.add("filming: ${during.sum(it.fps)}") }
             // On its own thread, because the camera has to go on emptying its queue.
             thread {
@@ -552,10 +563,17 @@ class LensActivity : ComponentActivity() {
         }
     }
 
+    /** Lets go of the camera first, as the phone's own needs it. */
+    private fun usePhone() {
+        if (recording || ending) return
+        for (c in chips() + button) c.isEnabled = false
+        work.post { round++; shut(); runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("phone", true)); finish() } }
+    }
+
     private fun problem() = runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("problem", FAILED)); finish() }
 
     companion object {
-        const val FAILED = "That recording didn't work. Try again, or use Record."
+        const val FAILED = "That recording didn't work. Try again, or use the phone camera."
         /** How long a recording can be, in seconds. The home screen offers the same ones. */
         val LENGTHS = listOf(15, 30)
         fun settings(c: Context): android.content.SharedPreferences = c.getSharedPreferences("filming", Context.MODE_PRIVATE)

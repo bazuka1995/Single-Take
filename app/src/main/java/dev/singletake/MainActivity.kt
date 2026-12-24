@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
     /** The two-lens camera is open. What it recorded comes back as a result, so it isn't to be asked about as well. Nothing is made meanwhile. */
     private var filming = false
         set(on) { field = on; send("filming", JSONObject().put("on", on)) }
+    /** For the emulator, which has no second lens. */
+    private var pretend = false
     /** Leftover recordings weren't asked about, because the camera was open. */
     private var skipped = false
     /** Which button is waiting for the camera to be allowed: "record" or "both". */
@@ -102,6 +104,7 @@ class MainActivity : ComponentActivity() {
         if (skipped) offerRecordings()
         skipped = false
         result.data?.getStringExtra("problem")?.let(::problem)
+        if (result.data?.getBooleanExtra("phone", false) == true) record()
     }
     private val mayNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) Work.progress(this, -1, "Making your take", now = true) }
     private val camera = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -125,6 +128,7 @@ class MainActivity : ComponentActivity() {
         capture = savedInstanceState?.getString("capture")?.let { File(recordings, it) }
         filming = savedInstanceState?.getBoolean("filming") == true
         wanted = savedInstanceState?.getString("wanted")
+        pretend = debug && (intent.getBooleanExtra("testLenses", false) || intent.getBooleanExtra("pretendLenses", false))
         LensActivity.tidy(this)
         LensActivity.missed = missed
         startPage()
@@ -205,7 +209,7 @@ class MainActivity : ComponentActivity() {
     private fun take(intent: Intent) {
         // Reopening from Recents replays these; they have already been handled.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("testLenses", false)) filmBoth(pretend = true)
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("testLenses", false)) { pretend = true; filmBoth() }
         intent.getStringExtra("open")?.let { send("open", JSONObject().put("id", it)) }
         if (intent.action == Intent.ACTION_SEND_MULTIPLE)
             IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull().forEach(::importVideo)
@@ -295,9 +299,9 @@ class MainActivity : ComponentActivity() {
         return missing.isEmpty()
     }
 
-    private fun filmBoth(pretend: Boolean = false) { if (!filming && allowed("both", Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) openLenses(pretend) }
+    private fun filmBoth() { if (!filming && allowed("both", Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) openLenses() }
 
-    private fun openLenses(pretend: Boolean = false) {
+    private fun openLenses() {
         filming = true
         twoLenses.launch(Intent(this, LensActivity::class.java).putExtra("pretend", pretend))
     }
@@ -354,8 +358,10 @@ class MainActivity : ComponentActivity() {
         }
         @JavascriptInterface fun record() = runOnUiThread { this@MainActivity.record() }
         @JavascriptInterface fun recordBoth() = runOnUiThread { filmBoth() }
+        /** The little buzz of a long press. */
+        @JavascriptInterface fun buzz() { runOnUiThread { web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } }
         /** Whether this phone can film with two rear lenses at once. */
-        @JavascriptInterface fun hasBoth(): Boolean = Lenses.find(this@MainActivity) != null
+        @JavascriptInterface fun hasBoth(): Boolean = pretend || Lenses.find(this@MainActivity) != null
         /** How long recordings can be, in seconds. The two-lens camera's own button changes the same setting. */
         @JavascriptInterface fun length(): Int = LensActivity.seconds(this@MainActivity)
         @JavascriptInterface fun setLength(seconds: Int) = LensActivity.settings(this@MainActivity).edit().putInt("seconds", seconds).apply()

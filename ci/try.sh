@@ -78,6 +78,21 @@ both() { local n; for n in $(seq 1 12); do [ "$(gallery)" -eq $((BEFORE + 2)) ] 
 
 # The two-lens camera, with one pretend camera going into both files.
 adb shell pm grant $P android.permission.CAMERA; adb shell pm grant $P android.permission.RECORD_AUDIO
+top() { adb shell dumpsys activity activities | grep -m1 topResumedActivity; }
+# Waits for a screen to be on top, or with "not" for any other than ours, and says which it is.
+await() { local n t; for n in $(seq 1 15); do t=$(top); echo "$t" | grep -q "$P/.$1" && [ "$2" != not ] && return 0; [ "$2" = not ] && [ -n "$t" ] && ! echo "$t" | grep -qiE "$P/|launcher" && { echo "Opened: $t"; return 0; }; sleep 2; done; echo "On top: $t"; return 1; }
+# Record: held and swiped up it opens the phone's camera, tapped it opens ours, where a button opens the phone's too.
+adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
+tap Record || { echo "Missing: Record on the home screen"; exit 1; }
+await LensActivity || { echo "Missing: our camera after a tap on Record"; exit 1; }
+sleep 6; shot 6a-ours; tap "Phone camera" || { echo "Missing: the phone camera button"; exit 1; }
+await "" not || { echo "Missing: the phone's camera after its button"; exit 1; }
+sleep 4; shot 6b-phone; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
+tap Record >/dev/null; await LensActivity; adb shell input keyevent BACK; await MainActivity; sleep 2 # Only to know where the button is.
+X=${at% *}; Y=${at#* }
+adb shell input motionevent DOWN $X $Y; sleep 1; shot 6c-held; adb shell input motionevent MOVE $X $((Y - 120)); adb shell input motionevent MOVE $X $((Y - 220)); adb shell input motionevent UP $X $((Y - 220))
+await "" not || { echo "Missing: the phone's camera after holding Record and swiping up"; exit 1; }
+adb shell am force-stop $P
 adb logcat -c; BEFORE=$(gallery)
 adb shell am start -W -n $P/.MainActivity --ez testLenses true; sleep 10; shot 6-lenses
 tap Record || { echo "Missing: the record button"; exit 1; }
@@ -102,6 +117,14 @@ for how in back icon; do
   sleep 10; shot 8-$how
   both || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
 done
+# With Dual off, only the normal lens films, and the choice is kept.
+BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
+tap "Dual on, the wide-angle lens films too" || { echo "Missing: the Dual switch"; exit 1; }
+sleep 6; shot 8b-one; tap Record || { echo "Missing: the record button (one lens)"; exit 1; }
+sleep 5; adb shell input tap $at
+for i in $(seq 1 12); do sleep 5; [ "$(gallery)" -gt "$BEFORE" ] && break; done; sleep 10
+[ "$(gallery)" -eq $((BEFORE + 1)) ] || { echo "Missing: one recording from one lens ($BEFORE, then $(gallery))"; exit 1; }
+adb shell run-as $P cat files/report.txt | grep -q 'one lens: .*saved \[true, false\]' || { echo "Missing: a whole one-lens recording"; adb shell run-as $P cat files/report.txt | tail -5; exit 1; }
 adb logcat -d -s SingleTake AndroidRuntime:E | tail -30
 adb shell run-as $P cat files/report.txt | tail -20 | cut -c1-700
 for k in 'filming: [0-9]* frames at' 'before: [0-9]* frames at' 'files .* us apart'; do adb shell run-as $P cat files/report.txt | grep -q "$k" || { echo "Missing: '$k' in the test report"; exit 1; }; done

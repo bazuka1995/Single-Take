@@ -44,7 +44,7 @@ const play = v => { if (!away) v?.play().catch(() => {}); };
 /** Pauses everything. Hiding a video doesn't stop its sound. */
 const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
-  screen = s; quiet();
+  screen = s; quiet(); bubble(false);
   for (const k of ['home', 'work', 'take']) $(k).hidden = k !== s;
   if (s === 'home') { open = null; clearPager(); drawHome(); }
   if (s === 'work') play($('source'));
@@ -69,7 +69,7 @@ async function askUnsure() {
     unsure.shift();
   }
 }
-window.goBack = () => { for (const d of [$('ask'), $('opts')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
+window.goBack = () => { if (!$('phone').hidden) { bubble(false); return true; } for (const d of [$('ask'), $('opts')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = window.goBack);
 
 // ---------- Home ----------
@@ -88,10 +88,32 @@ function drawHome() {
     b.onclick = () => openTake(t); return b;
   }));
 }
-$('record').onclick = () => App.record();
 $('pick').onclick = () => App.pick();
-$('both').onclick = () => App.recordBoth();
-$('both').hidden = !App.hasBoth();
+/** Record opens our camera, which films with two lenses. Holding it offers the phone's own camera, a swipe up away. Phones without the lenses only have that one. */
+const both = App.hasBoth();
+/** Where the finger went down, and whether that press has turned into a hold, so letting go isn't a tap. */
+let press = null, held = false, holdTimer = 0;
+const hints = () => { try { return +localStorage.hints || 0; } catch { return 9; } }, hinted = n => { try { localStorage.hints = n; } catch {} };
+if (both && hints() < 5) { $('hint').hidden = false; hinted(hints() + 1); }
+function bubble(on) {
+  const b = $('phone'), r = $('record').getBoundingClientRect();
+  b.hidden = !on; b.classList.remove('over'); $('hint').style.visibility = on ? 'hidden' : '';
+  if (on) { b.style.left = Math.max(8, Math.min(innerWidth - b.offsetWidth - 8, r.left + (r.width - b.offsetWidth) / 2)) + 'px'; b.style.top = r.top - b.offsetHeight - 20 + 'px'; }
+}
+const offerPhone = () => { if (press === null || held) return; held = true; bubble(true); App.buzz(); };
+function openPhone() { if ($('phone').hidden) return; bubble(false); $('hint').hidden = true; hinted(9); App.record(); }
+// A keyboard or TalkBack clicks without a touch, so that's never the end of a hold.
+$('record').onclick = e => { const was = held; held = false; if (was && e.detail) return; bubble(false); both ? App.recordBoth() : App.record(); };
+$('record').onpointerdown = e => { held = false; if (!both || !e.isPrimary || e.button) return; press = e.clientY; $('record').setPointerCapture(e.pointerId); clearTimeout(holdTimer); holdTimer = setTimeout(offerPhone, 350); };
+$('record').onpointermove = e => { if (press === null) return; const up = press - e.clientY; if (up > 24) offerPhone(); if (held) $('phone').classList.toggle('over', up > 44); };
+$('record').onpointerup = () => { clearTimeout(holdTimer); press = null; if (held && $('phone').classList.contains('over')) openPhone(); };
+$('record').onpointercancel = () => { clearTimeout(holdTimer); press = null; held = false; bubble(false); };
+$('record').oncontextmenu = e => e.preventDefault();
+// Let go without swiping, it stays to be tapped. A tap anywhere else puts it away.
+// The browser sometimes drops the click of a tap that soon follows another touch, so lifting the finger is enough. The click itself would land on whatever is behind.
+$('phone').onclick = openPhone; $('phone').ontouchend = e => { e.preventDefault(); openPhone(); };
+addEventListener('resize', () => bubble(false)); // Folded or turned, the button is elsewhere.
+addEventListener('pointerdown', e => { if (!$('phone').hidden && !e.target.closest('#phone')) bubble(false); }, true);
 const KINDS = [['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang'], ['reverse', 'Reverse'], ['slow', 'Slow motion'], ['fast', 'Fast forward'], ['calm', 'Make less if little happens']];
 /** The kinds that are switched off. */
 const off = new Set((() => { try { return JSON.parse(localStorage.off || '[]'); } catch { return []; } })());

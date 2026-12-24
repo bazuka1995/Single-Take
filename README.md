@@ -4,8 +4,8 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 **Install:** download [SingleTake.apk](https://github.com/bazuka1995/Single-Take/releases/latest/download/SingleTake.apk) on the phone and open it. Newer builds install over the top.
 
 ## Getting a video in
-- **Record** opens the phone's own camera.
-- **Two lenses**, on phones that can, films with the normal and the wide-angle lens at once. Both videos go to the gallery.
+- **Record** opens the phone's own camera. On phones that can film with two rear lenses at once, it opens a camera that uses the normal and the wide-angle lens together. Both videos go to the gallery. *Dual* turns the second lens off.
+- **Hold Record and swipe up** for the phone's own camera instead, or tap *Phone camera* inside.
 - **Choose video** picks one you already have.
 - **Share** one or more videos to Single Take from Google Photos or any other app.
 

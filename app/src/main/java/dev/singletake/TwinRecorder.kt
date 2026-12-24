@@ -22,7 +22,7 @@ import kotlin.math.abs
 
 /**
  * Records two camera streams into two video files that share one clock, so the same moment has the same time in both. The
- * sound goes into both. Give [surfaces] to the camera, then call [start], and [finish] when done.
+ * sound goes into both. With one file it records one stream. Give [surfaces] to the camera, then call [start], and [finish] when done.
  */
 class TwinRecorder(private val files: List<File>, val width: Int, val height: Int, private val fps: Int, handler: Handler, private val onFailure: () -> Unit) {
     /** Which files are whole, and what to add to a time in the second to get the same moment in the first. */
@@ -56,7 +56,7 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
     val frames = IntArray(2)
     private val first = LongArray(2) { -1 }
     private val last = LongArray(2)
-    private val ended = List(2) { CountDownLatch(1) }
+    private val ended = List(files.size) { CountDownLatch(1) }
     @Volatile private var listening = false
     private var listener: Thread? = null
     private var failed: Throwable? = null
@@ -244,7 +244,8 @@ class TwinRecorder(private val files: List<File>, val width: Int, val height: In
         release()
         val shift = if (starts.any { it == Long.MAX_VALUE }) 0 else starts[1] - starts[0]
         val rate = frames.indices.map { if (frames[it] > 1) "%.2f".format((frames[it] - 1) * 1e6 / (last[it] - first[it])) else "0" }
-        Report.add("two lenses: ${width}x$height asked $fps fps, frames ${frames.toList()}, fps $rate, first frames ${first[1] - first[0]} us apart, files $shift us apart, " +
+        Report.add((if (files.size > 1) "two lenses" else "one lens") + ": ${width}x$height asked $fps fps, frames ${frames.toList()}, fps $rate, " +
+            (if (files.size > 1) "first frames ${first[1] - first[0]} us apart, files $shift us apart, " else "") +
             "sound $sound, all encoded $all, saved $saved${failed?.let { ", $it" } ?: ""}")
         return Result(saved, shift)
     }

@@ -45,8 +45,11 @@ Not tested anywhere, so suspect these first:
 ## Why it's like this
 - **A web page inside a native shell**, so the whole engine can be tested in desktop Chrome with no phone. WebCodecs uses
   the phone's own video hardware. Everything is served from inside the app; there is no internet permission in our manifest.
-- **Record uses the phone's camera app**: better video than we'd get. Because `LensActivity` needs the CAMERA permission in
-  the manifest, Android refuses `ACTION_VIDEO_CAPTURE` too until it's granted, so Record asks for it (`withCamera`).
+- **The phone's camera app is still offered** (hold and swipe, or the button inside), and is all there is without two lenses. Because
+  `LensActivity` needs the CAMERA permission in the manifest, Android refuses `ACTION_VIDEO_CAPTURE` too until it's granted, so it's asked for first (`allowed`).
+- **One Record button** (`offerPhone` in `app.js`): a tap opens `LensActivity`, holding or swiping up offers the phone's camera. Without two
+  usable lenses (`hasBoth`) it's always the phone's camera. The hint shows on five openings, or until the gesture is used. `tools/test_button.py` covers it.
+- **With Dual off, or if the phone refuses both lenses, only the normal one films** (`Plan.wide`, one file in `TwinRecorder`). `shift` then means nothing.
 - **Two lenses are physical streams 2 and 3 of camera 0** on the Pixel 10 Pro Fold. Tested there with no stabilisation, sound or
   preview: 4K30 and 1080p60 both hold with no drops, and matching frames have identical times in both files.
 - **The normal video is what matters**: if the wide lens, its file or the sound fails, the normal one is still saved. The
@@ -126,6 +129,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
 
     python3 tools/test_engine.py video.mp4 out/engine      # writes every item, prints timings and scores
     python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
+    python3 tools/test_button.py [out]                     # the Record button: tap, hold, swipe
     node tools/test_slow.mjs; node tools/test_pick.mjs     # quick checks of the rules, also run on every build
 
 Without a GPU the analysis takes 1 to 3 minutes for a 10 s clip; that says nothing about a phone. Look at the pictures,
@@ -139,7 +143,7 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
   `adb install -r app/build/outputs/apk/release/app-release.apk`. Use the release build; both are signed with the shared key.
 - `adb logcat -s SingleTake SingleTakeWeb AndroidRuntime` shows what the engine chose and what failed.
 - Two lenses: `adb logcat -s SingleTake` says which plan was used, which were refused and why, the real frame rates, lost
-  frames and whether stabilisation was really on. The emulator can only pretend, with `--ez testLenses true` (debug build).
+  frames and whether stabilisation was really on. The emulator can only pretend, with `--ez testLenses true` (debug build), or `pretendLenses` to start at the home screen.
 - The debug build allows `chrome://inspect` and `run-as`.
 
 ## Building and releasing
@@ -157,7 +161,5 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 ## Next, probably
 1. Hear how it does on the Pixel: speed, picks, whether Nano's titles and choices are any good.
 2. Fix whatever that turns up from the untested list above.
-3. One camera button (agreed): a tap opens the two-lens camera; holding shows a "Phone camera" bubble, and swiping up to it opens the
-   phone's camera. Plus a plain "Phone camera" button inside, and a switch for one lens. Only once the steadying and preview are good.
-4. Step 2: wide photos of the best moments, and cuts between both views in Highlights.
-5. 60 s recordings, if 30 s ones don't make the phone too hot.
+3. Step 2: wide photos of the best moments, and cuts between both views in Highlights.
+4. 60 s recordings, if 30 s ones don't make the phone too hot.
