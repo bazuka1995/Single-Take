@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private val recordings by lazy { File(filesDir, "camera").apply { mkdirs() } }
     /** What the camera app is writing to. Each recording has its own file, so nothing else can delete it. */
     private var capture: File? = null
+        set(file) { field = file; RecordActivity.elsewhere = file != null }
     /** The take being made, so it can be named if the page crashes. */
     @Volatile private var working = ""
     /** Videos being copied in, and whether one is on its way to the page, which hasn't said yet that it's working on it. */
@@ -90,6 +91,8 @@ class MainActivity : ComponentActivity() {
     private var skipped = false
     /** Which button is waiting for the camera to be allowed: "record" or "both". */
     private var wanted: String? = null
+    /** The Record shortcut was tapped. */
+    private var toRecord = false
 
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::importVideo) }
     private val mayFilm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -167,7 +170,7 @@ class MainActivity : ComponentActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(web) { _, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val d = resources.displayMetrics.density
-            send("insets", JSONObject().put("top", b.top / d).put("bottom", b.bottom / d).put("left", b.left / d).put("right", b.right / d))
+            send("insets", JSONObject().put("keys", insets.getInsets(WindowInsetsCompat.Type.ime()).bottom / d).put("top", b.top / d).put("bottom", b.bottom / d).put("left", b.left / d).put("right", b.right / d))
             insets
         }
         web.loadUrl("https://$HOST/index.html")
@@ -180,6 +183,12 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) }; outState.putBoolean("filming", filming); outState.putString("wanted", wanted) }
 
     override fun onStart() { super.onStart(); shown = true; send("shown", JSONObject()) }
+
+    /** Only here, as whatever a new intent closed (the camera, a question about permission) has given its result by now. */
+    override fun onResume() {
+        super.onResume()
+        if (toRecord) { toRecord = false; if (hasBoth()) filmBoth() else record() }
+    }
 
     override fun onStop() { shown = false; send("hidden", JSONObject()); super.onStop() }
 
@@ -206,11 +215,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Videos shared to the app, or a tap on "Your take is ready". */
+    /** Videos shared to the app, a tap on "Your take is ready", or the Record shortcut. */
     private fun take(intent: Intent) {
         // Reopening from Recents replays these; they have already been handled.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (BuildConfig.DEBUG && intent.getBooleanExtra("testLenses", false)) { pretend = true; filmBoth() }
+        // Any app could send this. It only opens the camera, which films nothing until its button is tapped.
+        if (intent.action == RecordActivity.ACTION) toRecord = true
         intent.getStringExtra("open")?.let { send("open", JSONObject().put("id", it)) }
         if (intent.action == Intent.ACTION_SEND_MULTIPLE)
             IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull().forEach(::importVideo)
@@ -302,6 +313,9 @@ class MainActivity : ComponentActivity() {
         return missing.isEmpty()
     }
 
+    /** Whether this phone can film with two rear lenses at once. */
+    private fun hasBoth() = pretend || Lenses.find(this) != null
+
     private fun filmBoth() { if (!filming && allowed("both", Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) openLenses() }
 
     private fun openLenses() {
@@ -363,8 +377,7 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun recordBoth() = runOnUiThread { filmBoth() }
         /** The little buzz of a long press. */
         @JavascriptInterface fun buzz() { runOnUiThread { web.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } }
-        /** Whether this phone can film with two rear lenses at once. */
-        @JavascriptInterface fun hasBoth(): Boolean = pretend || Lenses.find(this@MainActivity) != null
+        @JavascriptInterface fun hasBoth(): Boolean = this@MainActivity.hasBoth()
         /** How long recordings can be, in seconds. The two-lens camera's own button changes the same setting. */
         @JavascriptInterface fun length(): Int = LensActivity.seconds(this@MainActivity)
         @JavascriptInterface fun setLength(seconds: Int) = LensActivity.settings(this@MainActivity).edit().putInt("seconds", seconds).apply()

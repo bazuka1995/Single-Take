@@ -33,7 +33,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="video/*" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- An empty taskAffinity keeps it out of the app's own task, which the launcher would otherwise clear. -->
+        <activity
+            android:name=".RecordActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity
             android:name=".LensActivity"
             android:exported="false"

@@ -60,6 +60,10 @@ adb logcat -d -s SingleTakeWeb | grep -q "Record: touch taken away" && { echo "M
 adb shell input tap $((W / 2)) $((H / 2)); sleep 1
 adb shell input motionevent DOWN $X $Y; sleep 2; shot 6d-held; adb shell input motionevent MOVE $X $((Y - 120)); adb shell input motionevent MOVE $X $((Y - 220)); adb shell input motionevent UP $X $((Y - 220))
 await "" not || { echo "Missing: the phone's camera after holding Record and swiping up"; exit 1; }
+# The Record shortcut on the app's icon, over an open app and with the flags launchers add (new task, clear task).
+adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10; uncover
+adb shell am start -f 0x10008000 -n $P/.RecordActivity
+await LensActivity || { echo "Missing: our camera after the Record shortcut"; exit 1; }
 adb shell am force-stop $P
 adb push test.mp4 $D/test.mp4
 send() { adb shell am start -W -n $P/.MainActivity -a android.intent.action.SEND -t video/mp4 --es testFile test.mp4; }

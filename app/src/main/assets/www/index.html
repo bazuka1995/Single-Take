@@ -30,7 +30,7 @@
   <div id="arrivals" class="strip"></div>
 </main>
 <main id="take" class="screen" hidden>
-  <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="takeTitle"></h2><button id="select" class="text">Select</button><button class="icon" id="bin" aria-label="Delete this take"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.500 11v5"/></svg></button></header>
+  <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2><button id="title"><span id="takeTitle"></span><svg viewBox="0 0 24 24" role="img" aria-label="Rename"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/></svg></button></h2><button class="icon" id="star" aria-label="Favourite" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"/></svg></button><button id="select" class="text">Select</button><button class="icon" id="bin" aria-label="Delete this take"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.500 11v5"/></svg></button></header>
   <div id="unfinished" class="nano" hidden><div><b>Not finished</b><p></p></div><button id="finish">Try again</button></div>
   <div id="pager"></div>
   <p id="label" aria-live="polite"></p>
@@ -40,6 +40,7 @@
   <footer><button id="share" class="soft">Share</button><button id="edit" class="soft">Edit</button><button id="save" class="soft">Save</button><button id="saveAll" class="main">Save all</button></footer>
 </main>
 <dialog id="ask"><p></p><div><button value="no" class="text"></button><button value="yes" class="main"></button></div></dialog>
+<dialog id="naming" aria-labelledby="nameIt"><form method="dialog"><h2 id="nameIt">Name this take</h2><input id="newName" type="text" dir="auto" maxlength="60" enterkeyhint="done" autocapitalize="sentences" autocomplete="off" aria-labelledby="nameIt" aria-describedby="nameHint"><p id="nameHint" aria-live="polite"></p><div><button type="button" id="nameNo" class="text">Cancel</button><button class="main">Save</button></div></form></dialog>
 <dialog id="opts"><h2>Settings</h2><h3>What to make</h3><p>Best shots are always made.</p><div id="kinds"></div><h3 id="lengthName">Longest recording</h3><div id="lengths" role="radiogroup" aria-labelledby="lengthName"></div><h3>Storage</h3><p>Recordings are kept here and in your gallery. This removes the app’s own copies of the ones it finds in your gallery.</p><button class="text" id="free">Free up space</button><p id="freed" aria-live="polite"></p><h3>If something goes wrong</h3><p>The report has technical details about filming and making takes, like frame rates. It has none of your photos, videos or titles.</p><button class="text" id="report">Share test report</button><div><button class="main" id="optsDone">Done</button></div></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>

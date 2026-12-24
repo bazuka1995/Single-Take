@@ -6,6 +6,7 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 ## Getting a video in
 - **Record** opens the phone's own camera. On phones that can film with two rear lenses at once, it opens a camera that uses the normal and the wide-angle lens together. Both videos go to the gallery. The switch above the shutter chooses one lens or both. The ring round the shutter has a piece for each second and fills up as you film.
 - **Hold Record and swipe up** for the phone's own camera instead, or tap *Phone* inside.
+- **From the phone's home screen**: hold the app's icon and tap *Record*, or drag it out to keep it as a button of its own. It opens the same camera.
 - **Choose video** picks one you already have.
 - **Share** one or more videos to Single Take from Google Photos or any other app.
 
@@ -22,6 +23,8 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 - **Your picks**: open the original video, stop where you like and tap *Keep this frame*.
 
 The button at the top of the home screen opens the settings: what to make, music, and whether recordings stop after 15, 30 or 60 seconds. The longer it is, the longer a take takes and the more room it needs: 60 seconds of 4K with both lenses takes about 1.3 GB, copies in the gallery included, and needs about 2.2 GB free to start. If the phone gets too hot while filming, the recording stops early and is kept. *Edit* opens a photo or clip in an editing app. On the home screen, a long press on a take ticks it: tap others to add them, or *Select all*, then *Delete*. In a take, *Select* or a long press picks several items to share, save or delete.
+
+Tap a take's title to give it a name of your own; empty it to go back to the automatic one. The star beside it makes the take a favourite, which stays at the top of the home screen.
 
 Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
 

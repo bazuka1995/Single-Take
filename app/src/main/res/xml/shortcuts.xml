@@ -1,0 +1,6 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="record" android:enabled="true" android:icon="@mipmap/ic_record"
+        android:shortcutShortLabel="@string/record" android:shortcutLongLabel="@string/record">
+        <intent android:action="dev.singletake.RECORD" android:targetPackage="dev.singletake" android:targetClass="dev.singletake.RecordActivity" />
+    </shortcut>
+</shortcuts>
