@@ -334,7 +334,11 @@ async function work(front) {
   if (screen === 'home') drawHome();
   work(screen === 'work'); askLater();
 }
-$('stop').onclick = async () => { if (await confirm('Stop making this take? What’s finished so far is kept.', 'Carry on', 'Stop')) { $('stop').disabled = true; $('step').textContent = 'Stopping'; stop(); } };
+$('stop').onclick = async () => {
+  // The take may end before the question is answered, and whatever is being made by then isn't what was asked about.
+  const j = job;
+  if (await confirm('Stop making this take? What’s finished so far is kept.', 'Carry on', 'Stop') && j && job === j) { $('stop').disabled = true; $('step').textContent = 'Stopping'; stop(); }
+};
 
 // ---------- Looking at a take ----------
 /** Under the top pick: who chose it. */
