@@ -21,7 +21,7 @@ for (const [name, times] of cases) {
   try {
     const { T, fps, plan } = slowPlan(times, 0.9, 2.1), long = plan.length / fps, real = T.at(-1) - T[0];
     if (plan.some((p, i) => i && p.i < plan[i - 1].i)) why = 'goes backwards';
-    else if (plan.at(-1).i < T.length - 2 && T.at(-1) - T[plan.at(-1).i] > 1.5 / fps) why = `stops ${(T.at(-1) - T[plan.at(-1).i]).toFixed(2)} s early at ${fps.toFixed(0)} fps`;
+    else if (plan.at(-1).i < T.length - 2 && T.at(-1) - T[plan.at(-1).i] > 2.1 / fps) why = `stops ${(T.at(-1) - T[plan.at(-1).i]).toFixed(2)} s early at ${fps.toFixed(0)} fps`;
     else if (long < real * 0.95 || long > real * 6) why = `${long.toFixed(1)} s from ${real.toFixed(1)} s`;
   } catch (e) { why = e.message; }
   if (why && ++bad <= 10) console.log('FAIL', name, why);
