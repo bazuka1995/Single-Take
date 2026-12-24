@@ -30,7 +30,9 @@ def beeps(f):
 bad=0
 def check(name,got,want):
     global bad; ok=got==want; bad+=not ok; print('ok  ' if ok else 'FAIL',name,'' if ok else f'got {got}, wanted {want}',flush=True)
-JS='''async({part,shift})=>{const E=await import('/engine.js'),get=async f=>(await fetch(f)).blob();let n=0;const r=await E.makeTake(await get('/in.mp4'),{part,evenCalm:true,music:false,wide:shift===null?null:{shift,get:()=>get('/wide.mp4')},emit:async it=>{const b=b=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.readAsDataURL(b)});await save(String(n++).padStart(2,'0')+'-'+it.kind+(it.type==='photo'?'.jpg':'.mp4'),await b(it.blob))}});
+JS='''async({part,shift})=>{const E=await import('/engine.js'),get=async f=>(await fetch(f)).blob();let n=0;const r=await E.makeTake(await get('/in.mp4'),{part,evenCalm:true,music:false,wide:shift===null?null:{shift,get:()=>get('/wide.mp4')},emit:async it=>{const b=b=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.readAsDataURL(b)});await save(String(n++).padStart(2,'0')+'-'+it.kind+(it.type==='photo'?'.jpg':'.mp4'),await b(it.blob))}});window.b64=b=>new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.readAsDataURL(b)});
+// Another version of the highlights, for a take without notes, so it looks at the video again.
+const v=await E.makeClip(await get('/in.mp4'),{kind:'highlight',size:'long',part,wide:shift===null?null:{shift,get:()=>get('/wide.mp4')}});await save(String(n++).padStart(2,'0')+'-highlight.mp4',await b64(v.blob));
 const s=r.analysis.frames.map(f=>f.t);return {failed:r.failed,duration:r.duration,first:Math.min(...s),last:Math.max(...s)}}'''
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROME','/usr/bin/google-chrome'),args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
@@ -46,10 +48,10 @@ with sync_playwright() as p:
         def save(n,b64): open(d+'/'+n,'wb').write(base64.b64decode(b64)); made.append(n)
         pg.expose_function('save',save); pg.route('https://app.local/**',h); pg.goto('https://app.local/')
         r=pg.evaluate(JS,{'part':{'from':A+late,'to':B+late} if part else None,'shift':shift}); pg.close(); print(f"{name}: {len(made)} items from {r['duration']:.2f} s, looked at {r['first']:.2f} to {r['last']:.2f} s, failed {r['failed'] or 'nothing'}")
-        leaks=[]
+        leaks=[]; tone=[0,0]
         for n in made:
             s=striped(d+'/'+n,bool(turn)); print(f'     {n}: {sum(s)} of {len(s)} frames with stripes'); leaks+=[n]*any(s)
-            if n.endswith('highlight.mp4'): tone=beeps(d+'/'+n); print(f'     its sound: {tone[0]} of {tone[1]} pieces are the tone')
+            if n.endswith('highlight.mp4'): more=beeps(d+'/'+n); tone=[x+y for x,y in zip(tone,more)]; print(f'     its sound: {more[0]} of {more[1]} pieces are the tone')
         kinds={n[3:].split('.')[0] for n in made} # A crop and a collage depend on what's in the video.
         check(name+': every kind is made',{'best','filter','highlight','boomerang','reverse','slow','fast',*(['wide'] if shift is not None else [])}-kinds,set())
         if part: check(name+': nothing comes from outside the part',[leaks,tone[0],r['first']>=A+late,r['last']<B+late,round(r['duration'],2)],[[],0,True,True,LONG])

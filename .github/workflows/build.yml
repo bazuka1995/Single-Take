@@ -13,7 +13,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
       - name: Test the engine's rules
-        run: node tools/test_slow.mjs && node tools/test_pick.mjs && node tools/test_reverse.mjs
+        run: node tools/test_slow.mjs && node tools/test_pick.mjs && node tools/test_reverse.mjs && node tools/test_clips.mjs
       - name: Build
         run: ./gradlew assembleRelease assembleDebug --stacktrace 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
       - name: Collect
