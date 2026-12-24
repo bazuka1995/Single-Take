@@ -21,7 +21,7 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 - **When little happens** in a video of 5 seconds or more, you only get a photo or two and the fast forward, or a few more if you looked around. A setting turns that off.
 - **Your picks**: open the original video, stop where you like and tap *Keep this frame*.
 
-The button at the top of the home screen opens the settings: what to make, music, and whether recordings stop after 15 or 30 seconds. *Edit* opens a photo or clip in an editing app. On the home screen, a long press on a take ticks it: tap others to add them, or *Select all*, then *Delete*. In a take, *Select* or a long press picks several items to share, save or delete.
+The button at the top of the home screen opens the settings: what to make, music, and whether recordings stop after 15, 30 or 60 seconds. The longer it is, the longer a take takes and the more room it needs: 60 seconds of 4K with both lenses takes about 1.3 GB, copies in the gallery included, and needs about 2.2 GB free to start. If the phone gets too hot while filming, the recording stops early and is kept. *Edit* opens a photo or clip in an editing app. On the home screen, a long press on a take ticks it: tap others to add them, or *Select all*, then *Delete*. In a take, *Select* or a long press picks several items to share, save or delete.
 
 Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
 

@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
         filming = false
         val name = result.data?.getStringExtra("file")
         if (name != null) useRecording(File(recordings, File(name).name), result.data!!.getLongExtra("shift", 0))
+        if (result.data?.getBooleanExtra("hot", false) == true) send("say", JSONObject().put("text", "Your phone got too hot, so filming stopped early. What you filmed is saved."))
         if (skipped) offerRecordings()
         skipped = false
         result.data?.getStringExtra("problem")?.let(::problem)

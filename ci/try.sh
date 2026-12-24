@@ -154,6 +154,13 @@ sleep 5; adb shell input tap $at
 for i in $(seq 1 12); do sleep 5; [ "$(gallery)" -gt "$BEFORE" ] && break; done; sleep 10
 [ "$(gallery)" -eq $((BEFORE + 1)) ] || { echo "Missing: one recording from one lens ($BEFORE, then $(gallery))"; exit 1; }
 adb shell run-as $P cat files/report.txt | grep -q 'one lens: .*saved \[true, false\]' || { echo "Missing: a whole one-lens recording"; adb shell run-as $P cat files/report.txt | tail -5; exit 1; }
+# A phone that gets too hot stops filming by itself and keeps what it has.
+BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
+tap Record || { echo "Missing: the record button (heat)"; exit 1; }
+sleep 4; adb shell cmd thermalservice override-status 3; sleep 3; shot 8c-hot
+for i in $(seq 1 12); do sleep 5; [ "$(gallery)" -gt "$BEFORE" ] && break; done; adb shell cmd thermalservice reset; sleep 5
+[ "$(gallery)" -eq $((BEFORE + 1)) ] || { echo "Missing: the recording that got too hot ($BEFORE, then $(gallery))"; exit 1; }
+adb shell run-as $P cat files/report.txt | grep -q 'too hot, so filming stopped' || { echo "Missing: a stop because of the heat"; exit 1; }
 adb logcat -d -s SingleTake AndroidRuntime:E | tail -30
 adb shell run-as $P cat files/report.txt | tail -20 | cut -c1-700
 for k in 'filming: [0-9]* frames at' 'before: [0-9]* frames at' 'files .* us apart'; do adb shell run-as $P cat files/report.txt | grep -q "$k" || { echo "Missing: '$k' in the test report"; exit 1; }; done

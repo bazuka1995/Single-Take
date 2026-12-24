@@ -84,23 +84,24 @@ private class Key(c: Context, private val shaded: Boolean, tap: () -> Unit, priv
     companion object { val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
 }
 
-/** Two keys side by side or one above the other, of which one is on. */
-private class Pair2(c: Context, private val a: Key, private val b: Key, private val size: Int, private val pad: Int) : ViewGroup(c) {
+/** Keys side by side or one above the other, of which one is on. */
+private class Choice(c: Context, private val keys: List<Key>, private val size: Int, private val pad: Int) : ViewGroup(c) {
     var upright = false
         // The parent measures it the same way every time, which Android would take to mean nothing has changed.
         set(v) { if (field != v) { field = v; forceLayout() } }
     private val back = GradientDrawable().apply { cornerRadius = size / 2f + pad; setColor(SHADE) }
-    init { addView(a); addView(b); background = back }
+    init { keys.forEach(::addView); background = back }
     fun shade(colour: Int) = back.setColor(colour)
     override fun onMeasure(w: Int, h: Int) {
-        for (k in listOf(a, b)) k.measure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY))
-        val long = size * 2 + pad * 3; val short = size + pad * 2
+        for (k in keys) k.measure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY))
+        val long = keys.size * (size + pad) + pad; val short = size + pad * 2
         setMeasuredDimension(if (upright) short else long, if (upright) long else short)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, bottom: Int) {
-        a.layout(pad, pad, pad + size, pad + size)
-        val x = if (upright) pad else pad * 2 + size; val y = if (upright) pad * 2 + size else pad
-        b.layout(x, y, x + size, y + size)
+        keys.forEachIndexed { i, k ->
+            val on = pad + i * (size + pad); val x = if (upright) pad else on; val y = if (upright) on else pad
+            k.layout(x, y, x + size, y + size)
+        }
     }
 }
 
@@ -136,7 +137,7 @@ private class Shutter(c: Context) : View(c) {
         paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.BUTT
         // A soft dark edge, or the ring is lost against a white wall.
         paint.color = 0x4D000000; paint.strokeWidth = 8 * d; canvas.drawCircle(mid, mid, r, paint)
-        val each = 360f / pieces; val gap = if (pieces > 20) 3.6f else 5f
+        val each = 360f / pieces; val gap = if (pieces > 40) 2.4f else if (pieces > 20) 3.6f else 5f
         paint.strokeWidth = (if (shape > 0) 4 + shape else 4f) * d
         for (i in 0 until pieces) {
             val full = if (shape == 0f) if (i < drawn * pieces) 1f else 0f else (gone - i).coerceIn(0f, 1f)
@@ -198,8 +199,9 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
     private val two = Key(c, false, { does.lenses(true) }) { v, p ->
         v.drawRoundRect(3.5f, 2f, 20.5f, 22f, 3f, 3f, p); p.style = Paint.Style.FILL; v.drawRoundRect(8.5f, 7.5f, 15.5f, 16.5f, 1.5f, 1.5f, p)
     }
-    private val short = Key(c, false, { does.length(15) }) { v, p -> write(v, p, "15", 11f, 17f, 14f); write(v, p, "s", 21.5f, 17f, 11f) }
-    private val long = Key(c, false, { does.length(30) }) { v, p -> write(v, p, "30", 11f, 17f, 14f); write(v, p, "s", 21.5f, 17f, 11f) }
+    private val lengths = LensActivity.LENGTHS.associateWith { n ->
+        Key(c, false, { does.length(n) }) { v, p -> write(v, p, "$n", 11f, 17f, 14f); write(v, p, "s", 21.5f, 17f, 11f) }.apply { contentDescription = "Stop after $n seconds" }
+    }
     /** The recording, with the part that's on the screen filled in. */
     private val fit = Key(c, true, { does.fit() }) { v, p ->
         v.drawRoundRect(6.5f, 3f, 17.5f, 21f, 2f, 2f, p)
@@ -209,9 +211,9 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
         v.drawRoundRect(2.5f, 7f, 21.5f, 20f, 3f, 3f, p); v.drawLine(8.5f, 7f, 10f, 4f, p); v.drawLine(10f, 4f, 14f, 4f, p); v.drawLine(14f, 4f, 15.5f, 7f, p); v.drawCircle(12f, 13.3f, 3.6f, p)
     }.apply { caption = "Phone"; contentDescription = "Phone camera" }
     private val shutter = Shutter(c).apply { isClickable = true; isFocusable = true; contentDescription = "Record"; setOnClickListener { does.shutter() } }
-    private val lenses = Pair2(c, one, two, dp(48), dp(3))
-    private val length = Pair2(c, short, long, dp(48), dp(3))
-    private val keys = listOf(close, quality, steadyKey, one, two, short, long, fit, phone)
+    private val lenses = Choice(c, listOf(one, two), dp(48), dp(3))
+    private val length = Choice(c, lengths.values.toList(), dp(48), dp(3))
+    private val keys = listOf(close, quality, steadyKey, one, two, fit, phone) + lengths.values
     private val extras = listOf(close, quality, steadyKey, lenses, length, fit, phone)
 
     private val status = TextView(c).apply {
@@ -259,16 +261,16 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
             fun put(v: View, x: Int, y: Int) = v.layout(x - v.measuredWidth / 2, y - v.measuredHeight / 2, x - v.measuredWidth / 2 + v.measuredWidth, y - v.measuredHeight / 2 + v.measuredHeight)
             val top = edge + dp(36)
             if (roomy(w, h)) {
-                val x = column(w, h); val mid = h / 2; val apart = (lenses.measuredHeight + dp(16)) / 2
+                val x = column(w, h); val mid = h / 2; val half = (lenses.measuredHeight + dp(16) + length.measuredHeight) / 2
                 put(close, x, top); put(steadyKey, w - x - dp(28), top); put(quality, w - x + dp(28), top)
-                put(lenses, x, mid - apart); put(length, x, mid + apart)
+                put(lenses, x, mid - half + lenses.measuredHeight / 2); put(length, x, mid + half - length.measuredHeight / 2)
                 put(shutter, w - x, mid); put(fit, w - x, mid - dp(110)); put(phone, w - x, mid + dp(110))
             } else {
                 val y = h - edge - dp(68); val side = minOf(w / 2 - dp(46), dp(140))
                 put(close, dp(40), top); put(quality, w - dp(40), top); put(steadyKey, w - dp(96), top)
                 put(shutter, w / 2, y); put(fit, w / 2 - side + dp(12), y); put(phone, w / 2 + side - dp(12), y)
-                val above = y - dp(96); val apart = (lenses.measuredWidth + dp(12)) / 2
-                put(lenses, w / 2 - apart, above); put(length, w / 2 + apart, above)
+                val above = y - dp(96); val half = (lenses.measuredWidth + dp(12) + length.measuredWidth) / 2
+                put(lenses, w / 2 - half + lenses.measuredWidth / 2, above); put(length, w / 2 + half - length.measuredWidth / 2, above)
             }
         }
     }.apply { for (v in extras + shutter) addView(v) }
@@ -294,8 +296,7 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
         steadyKey.contentDescription = if (steady) "Steady on" else "Steady off"; steadyKey.invalidate()
         one.on = !both; two.on = both
         one.contentDescription = "Normal lens only"; two.contentDescription = "Both lenses"
-        short.on = seconds == 15; long.on = seconds == 30
-        short.contentDescription = "Stop after 15 seconds"; long.contentDescription = "Stop after 30 seconds"
+        for ((n, key) in lengths) key.on = seconds == n
         shutter.pieces(seconds)
     }
 

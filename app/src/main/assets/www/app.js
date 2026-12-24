@@ -9,6 +9,7 @@ window.fromApp = (event, d) => {
   if (event === 'reply') { calls.get(d.call)?.(d.value); calls.delete(d.call); }
   if (event === 'insets') for (const k of ['top', 'bottom', 'left', 'right']) document.documentElement.style.setProperty('--' + k[0], d[k] + 'px');
   if (event === 'opening') { opening++; showNow(); }
+  if (event === 'say') toast(d.text);
   if (event === 'problem') { if (opening) opening--; showNow(); toast(d.text); }
   if (event === 'video') { if (opening) opening--; add(d); }
   if (event === 'unsure') { unsure.push(d.file); askUnsure(); }
@@ -33,7 +34,7 @@ const note = line => { try { App.note(line()); } catch (e) { console.warn('note'
 const url = (id, name) => `takes/${id}/${name}`;
 
 let toastTimer;
-function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3200); }
+function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), Math.max(3200, t.length * 60)); }
 
 // ---------- Moving between screens ----------
 let screen = 'home', open = null;
@@ -147,7 +148,7 @@ $('kinds').append(...KINDS.map(([k, name]) => {
 function follows() { $('k-music').disabled = off.has('highlight'); }
 follows();
 function drawLengths() {
-  $('lengths').replaceChildren(...[15, 30].map(s => { const b = el('button', '', s + ' seconds'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', App.length() === s); b.onclick = () => { App.setLength(s); drawLengths(); }; return b; }));
+  $('lengths').replaceChildren(...[15, 30, 60].map(s => { const b = el('button', '', s + ' s'); b.setAttribute('role', 'radio'); b.setAttribute('aria-label', s + ' seconds'); b.setAttribute('aria-checked', App.length() === s); b.onclick = () => { App.setLength(s); drawLengths(); }; return b; }));
 }
 $('report').onclick = () => App.shareReport();
 $('gear').onclick = () => { drawLengths(); if (!freeing) $('freed').textContent = ''; $('opts').showModal(); }; $('optsDone').onclick = () => $('opts').close();
@@ -208,7 +209,7 @@ async function add(t) {
     App.working(t.id); App.working(job?.id || '');
     if (screen === 'home') drawHome(); return;
   }
-  queue.push(t); if (job) { toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(!ticked); // Not under someone's fingers while they're choosing.
+  queue.push(t); if (job) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'home') drawHome(); } else work(!ticked); // Not under someone's fingers while they're choosing.
 }
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
