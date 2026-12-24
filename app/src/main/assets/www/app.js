@@ -37,6 +37,8 @@ function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); 
 
 // ---------- Moving between screens ----------
 let screen = 'home', open = null;
+/** The ids of the takes ticked on the home screen, or null when not choosing. */
+let ticked = null;
 const playing = () => open && $('pager').children[open.i]?.querySelector('video');
 /** Whether the person has left the app. A take carries on being made, but nothing may start playing. */
 let away = false;
@@ -44,7 +46,7 @@ const play = v => { if (!away) v?.play().catch(() => {}); };
 /** Pauses everything. Hiding a video doesn't stop its sound. */
 const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
-  screen = s; quiet(); bubble(false);
+  screen = s; ticked = null; quiet(); bubble(false);
   for (const k of ['home', 'work', 'take']) $(k).hidden = k !== s;
   if (s === 'home') { open = null; clearPager(); drawHome(); }
   if (s === 'work') play($('source'));
@@ -69,7 +71,7 @@ async function askUnsure() {
     unsure.shift();
   }
 }
-window.goBack = () => { if (!$('phone').hidden) { bubble(false); return true; } for (const d of [$('ask'), $('opts')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
+window.goBack = () => { if (!$('phone').hidden) { bubble(false); return true; } for (const d of [$('ask'), $('opts')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (ticked) { tick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = window.goBack);
 
 // ---------- Home ----------
@@ -85,10 +87,27 @@ function drawHome() {
     const face = t.items.find(i => i.best) || t.items.find(i => i.thumb); if (face) b.querySelector('img').src = url(t.id, face.thumb);
     b.querySelector('b').textContent = t.title || when(t.created);
     b.querySelector('small').textContent = (t.done === false ? 'Not finished' : `${t.items.length} items`) + (t.title ? ' · ' + when(t.created) : '');
-    hold(b, () => { if (screen !== 'home') return; App.buzz(); removeTake(t); });
-    b.onclick = () => openTake(t); return b;
+    b.dataset.id = t.id;
+    hold(b, () => { if (screen !== 'home') return; App.buzz(); toggle(t.id); });
+    b.onclick = () => ticked ? toggle(t.id) : openTake(t); return b;
   }));
+  // Drawn again while choosing: what's ticked stays ticked, unless it's gone.
+  tick(ticked && takes.length ? takes.map(t => t.id).filter(id => ticked.has(id)) : null);
 }
+const tiles = () => [...$('takes').children];
+/** Ticks exactly these takes, or stops choosing. */
+function tick(ids) {
+  ticked = ids && new Set(ids); const on = !!ticked, n = ticked?.size;
+  $('name').textContent = on ? `${n} selected` : 'Single Take'; $('takes').classList.toggle('picking', on);
+  for (const b of ['gear', 'pick', 'record']) $(b).hidden = on;
+  for (const b of ['all', 'untick', 'drop']) $(b).hidden = !on;
+  $('hint').classList.toggle('away', on); $('drop').disabled = !n; $('all').textContent = on && n === tiles().length ? 'Select none' : 'Select all';
+  for (const b of tiles()) on ? b.setAttribute('aria-pressed', ticked.has(b.dataset.id)) : b.removeAttribute('aria-pressed');
+}
+const toggle = id => tick(ticked?.has(id) ? [...ticked].filter(x => x !== id) : [...ticked || [], id]);
+$('all').onclick = () => tick(ticked.size === tiles().length ? [] : tiles().map(b => b.dataset.id));
+$('untick').onclick = () => tick(null);
+$('drop').onclick = () => { const takes = list().filter(t => ticked.has(t.id)); if (takes.length) removeTakes(takes); };
 $('pick').onclick = () => App.pick();
 /** Record opens our camera, which films with two lenses. Holding it offers the phone's own camera, a swipe up away. Phones without the lenses only have that one. */
 const both = App.hasBoth();
@@ -418,14 +437,16 @@ async function save(items) {
 const unsaved = t => [...t.items.filter(i => !i.saved && (i.kind !== 'original' || t.camera)), ...(t.wide && !t.wide.saved ? [t.wide] : [])];
 $('save').onclick = () => { const all = (picked || [open.t.items[open.i]]).filter(i => !i.saved); all.length ? save(all) : toast('Already in your gallery'); };
 $('saveAll').onclick = () => { if (picked) return removeItems(picked); const all = unsaved(open.t); all.length ? save(all) : toast('Everything is already in your gallery'); };
-/** Asks, then deletes a whole take: the bin in a take, or a long press on the home screen. */
-async function removeTake(t) {
-  if (saving.has(t.id)) return toast('Still saving to your gallery');
-  const name = `“${t.title || when(t.created)}”`;
-  const recording = t.camera && t.items.some(i => i.kind === 'original' && !i.saved), wide = t.wide && !t.wide.saved;
-  if (await confirm(recording || wide ? `Delete ${name}? ${gone(recording, wide)}` : `Delete ${name}? Anything you saved to your gallery stays there.`, 'Keep', 'Delete')) { App.remove(t.id); show('home'); }
+/** Asks, then deletes whole takes: the bin in a take, or those ticked on the home screen. */
+async function removeTakes(takes) {
+  if (takes.some(t => saving.has(t.id))) return toast('Still saving to your gallery');
+  const unsaved = t => t.camera && t.items.some(i => i.kind === 'original' && !i.saved), wide = t => t.wide && !t.wide.saved;
+  const [t] = takes, one = takes.length === 1, lost = takes.filter(t => unsaved(t) || wide(t)).length;
+  const warning = !lost ? 'Anything you saved to your gallery stays there.' : one ? gone(unsaved(t), wide(t))
+    : lost === 1 ? 'One has a recording that isn’t in your gallery, so it will be gone for good.' : `${lost === takes.length ? 'They' : lost} have recordings that aren’t in your gallery, so those will be gone for good.`;
+  if (await confirm(`Delete ${one ? `“${t.title || when(t.created)}”` : `these ${takes.length} takes`}? ${warning}`, 'Keep', 'Delete')) { for (const t of takes) App.remove(t.id); show('home'); }
 }
-$('bin').onclick = () => removeTake(open.t);
+$('bin').onclick = () => removeTakes([open.t]);
 $('ask').querySelectorAll('button').forEach(b => b.onclick = () => answer?.(b.value === 'yes'));
 $('ask').onclose = () => { if (!$('ask').open) answer?.(null); };
 

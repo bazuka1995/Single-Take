@@ -8,7 +8,7 @@
 </head>
 <body>
 <main id="home" class="screen">
-  <header><h1>Single Take</h1><button class="icon" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></header>
+  <header><h1 id="name">Single Take</h1><button id="all" class="text" hidden>Select all</button><button class="icon" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg></button></header>
   <button id="now" class="now" hidden><span id="nowText"></span><span class="bar"><i></i></span></button>
   <div id="nano" class="nano" hidden><div><b>Use Gemini Nano</b><p id="nanoText">Your phone can download it to help choose your best shots. It runs on the phone.</p></div><button id="nanoGet">Download</button><div id="nanoBar" role="progressbar" aria-label="Downloading Gemini Nano" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div>
   <section id="empty" hidden>
@@ -17,7 +17,7 @@
     <p>Record something, or choose a video you already have. You can also share a video here from your gallery.</p>
   </section>
   <section id="takes"></section>
-  <footer><p id="hint" hidden>Hold Record and swipe up for your phone’s camera</p><button id="pick" class="soft">Choose video</button><button id="record" class="main"><i class="dot"></i>Record</button></footer>
+  <footer><p id="hint" hidden>Hold Record and swipe up for your phone’s camera</p><button id="pick" class="soft">Choose video</button><button id="record" class="main"><i class="dot"></i>Record</button><button id="untick" class="soft" hidden>Cancel</button><button id="drop" class="main" hidden>Delete</button></footer>
   <button id="phone" hidden>Phone camera</button>
 </main>
 <main id="work" class="screen" hidden>
