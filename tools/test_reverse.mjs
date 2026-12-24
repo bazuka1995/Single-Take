@@ -20,4 +20,11 @@ for (const [fps, gap] of [[30, 1], [28, 1.07], [60, 1], [80, 0.33], [30, 0.05], 
   is(name + ': no more in memory than asked', pieces.every(([a, b]) => b - a <= most)); is(name + ': less to decode', decoded <= before, `${before} -> ${decoded}`);
 }
 is('without key frames it still works', pieceFrom([0, 1, 2, 3, 4], [], 5, 2) === 3 && pieceFrom([0, 1], [], 2, 13) === 0);
+// More than 10 are only held at a time if the boomerang of that video, at 720p, held as much.
+const holds = new Function('calm', 'skip', 'src', /const most = .*;/.exec(src)[0] + 'return most');
+for (const duration of [0.8, 1.2, 1.9, 2, 3, 12]) {
+  const most = holds(false, [], { duration }), loop = Math.max(4, Math.round(Math.min(2, duration) / 2 * 30));
+  is(`${duration} s of video: no more in memory than a boomerang`, most <= 10 || most * 1088 * 1920 <= loop * 720 * 1280, `${most} at a time`);
+}
+is('a longer video holds 13, and 10 without a boomerang', holds(false, [], { duration: 5 }) === 13 && holds(true, [], { duration: 5 }) === 10 && holds(false, ['boomerang'], { duration: 5 }) === 10);
 if (bad) process.exit(1);

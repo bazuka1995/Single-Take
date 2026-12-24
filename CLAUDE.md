@@ -121,8 +121,8 @@ Not tested anywhere, so suspect these first:
 - **`seconds:` in the report**: "decoding" is waiting for frames, with the shrinking of each; "drawing" is what's left of making a clip's frames, though
   the GPU may only do it later, as part of "encoding"; "encoding" is waiting for the encoder. Other work overlaps, so a wait isn't all the time a chip was busy.
 - **The reverse clip is cut into pieces at key frames** (`pieceFrom`), as each piece is decoded from the key frame before it: it decoded every frame
-  about 2.5 times over, now 1.8. It holds 13 frames at a time, as many as fit in what a boomerang holds, or 10 (2.1 times over) if there is none.
-  `tools/test_reverse.mjs` covers it.
+  about 2.5 times over, now 1.8. It holds 13 frames at a time, as many as fit in what a boomerang holds, or 10 (2.1 times over) if there is none
+  or the video is under 2 s. `tools/test_reverse.mjs` covers it.
 - **Looked for wasted work in Dec 2026 and found little else**: each clip decodes its own stretch, since keeping frames for the next one costs too much memory,
   and photos are decoded again at full size. Best left until a report from the phone says what's slow.
 - **Each job fails alone**: one clip that can't be made doesn't lose the rest.

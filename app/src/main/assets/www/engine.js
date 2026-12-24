@@ -851,8 +851,8 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   const photo = async (kind, title, c, extra) => emit({ kind, title, type: 'photo', width: c.width, height: c.height, blob: await toBlob(c), thumb: await thumb(c), ...extra });
   const clip = (kind, title, r) => emit({ kind, title, type: 'video', blob: r.blob, thumb: r.poster });
 
-  // 13 frames of the reverse take no more memory than a boomerang does. Without one, it holds fewer, so it never needs more than the rest.
-  const most = calm || skip.includes('boomerang') ? 10 : 13;
+  // 13 frames of the reverse take no more memory than a 2 s boomerang does. Without one, or with a shorter one, it holds fewer.
+  const most = calm || skip.includes('boomerang') || src.duration < 2 ? 10 : 13;
   const W = wide && !light && !skip.includes('wide') ? await openWide(wide) : null;
   // A full-size 4K picture is 33 MB, so each is kept as a JPEG and only one is opened at a time.
   let shots = [], title = '', judged = false; const full = new MB.VideoSampleSink(src.video), size = light ? fitSize(src, 1920) : { w: src.width, h: src.height };
