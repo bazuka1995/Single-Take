@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
     /** The Record shortcut was tapped. */
     private var toRecord = false
 
-    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::importVideo) }
+    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { uri -> importVideo(uri, one = true) } }
     private val mayFilm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val then = wanted; wanted = null
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { if (then == "both") openLenses() else if (then == "record") openCamera() }
@@ -224,9 +224,9 @@ class MainActivity : ComponentActivity() {
         if (intent.action == RecordActivity.ACTION) toRecord = true
         intent.getStringExtra("open")?.let { send("open", JSONObject().put("id", it)) }
         if (intent.action == Intent.ACTION_SEND_MULTIPLE)
-            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull().forEach(::importVideo)
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull().let { all -> all.forEach { importVideo(it, one = all.size == 1) } }
         if (intent.action != Intent.ACTION_SEND) return
-        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::importVideo)
+        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { importVideo(it, one = true) }
         val test = intent.getStringExtra("testFile")
         if (BuildConfig.DEBUG && test != null) {
             // Goes the way a finished recording does.
@@ -236,12 +236,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun importVideo(uri: Uri) {
+    /** [one] means the person chose or shared just this video, so the page lets them trim it first. */
+    private fun importVideo(uri: Uri, one: Boolean = false) {
         // Only things other apps chose to share, never a path into this app's own files.
         if (uri.scheme != "content" || uri.authority == "$packageName.files") return problem("That video couldn't be opened.")
         val type = runCatching { contentResolver.getType(uri) }.getOrNull()
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.takeIf { it.matches(Regex("[a-z0-9]{2,4}")) } ?: "mp4"
-        bringIn(ext) { contentResolver.openInputStream(uri) ?: error("Nothing there") }
+        bringIn(ext, one = one) { contentResolver.openInputStream(uri) ?: error("Nothing there") }
     }
 
     private fun problem(text: String) = send("problem", JSONObject().put("text", text))
@@ -252,7 +253,7 @@ class MainActivity : ComponentActivity() {
     private val missed = { name: String?, shiftUs: Long? -> if (name == null) problem(LensActivity.FAILED) else useRecording(File(recordings, name), shiftUs) }
 
     /** Copies a video into a new take. A [recording] exists nowhere else, so it also goes to the gallery straight away. */
-    private fun bringIn(ext: String, recording: File? = null, shiftUs: Long? = null, open: () -> InputStream) {
+    private fun bringIn(ext: String, recording: File? = null, shiftUs: Long? = null, one: Boolean = false, open: () -> InputStream) {
         send("opening", JSONObject())
         recording?.let { copying.add(it.name) }
         copies++; keepGoing()
@@ -275,11 +276,11 @@ class MainActivity : ComponentActivity() {
                 }
                 handed = true
                 added?.let(takes::ready)
-                send("video", take)
+                send("video", take.put("one", one)) // Only told to the page: take.json is written already.
             } catch (e: Exception) {
                 Log.w("SingleTake", "import", e)
                 val full = generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
-                problem(if (e.message == "too long") "That video is too big. Trim it first." else if (full) "Your phone is out of space." else "That video couldn't be opened.")
+                problem(if (e.message == "too long") "That video is too big. Trim it in your gallery app first." else if (full) "Your phone is out of space." else "That video couldn't be opened.")
             } finally { added?.let(takes::ready); recording?.let { copying.remove(it.name) }; copies--; if (!isDestroyed) keepGoing() }
         }
     }
