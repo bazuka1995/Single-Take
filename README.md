@@ -11,10 +11,11 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 
 ## What comes out
 - **Best shots** (up to 5): sharp, well exposed frames that differ from each other. With people in view it looks first for smiles, faces turned to the camera and open eyes. Pets count as much as people, and a shot with both does best. The top pick gets a crown.
+- **Wide view**: one or two of the best moments as the wide-angle lens saw them, for a recording made with both lenses.
 - **Smart crop** around faces, people, an animal or a thing.
 - **Looks**: black and white, and film.
 - **Collage** of the best shots.
-- **Highlights**: the busiest moments and best shots cut together on the beat, with their sound and music (videos of 5 seconds or more, and only if something happens in them). The app makes the music itself, so it's free to share.
+- **Highlights**: the busiest moments and best shots cut together on the beat, with their sound and music (videos of 5 seconds or more, and only if something happens in them). The app makes the music itself, so it's free to share. Filmed with both lenses, it also cuts between the wide view and the normal one.
 - **Boomerang**, **reverse**, and **slow motion** around the peak of the action. Slow motion is smoothest from 60 fps video.
 - **Fast forward** (5 seconds or more): the whole video at 3× or more, slowing down for the best moment when there is someone in it.
 - **When little happens** in a video of 5 seconds or more, you only get a photo or two and the fast forward, or a few more if you looked around. A setting turns that off.

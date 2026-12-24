@@ -21,8 +21,8 @@ Not tested anywhere, so suspect these first:
 
 ## What the developer asked for
 - Work from a single video, and use AI to mimic Single Take's output. One lens was fine at first; since 24 Dec 2026 also the
-  normal and wide-angle lenses together (not telephoto or front). Step 1 is the camera (`LensActivity`); step 2, wide photos
-  and Highlights cuts from `wide.mp4`, isn't started.
+  normal and wide-angle lenses together (not telephoto or front). Step 1 is the camera (`LensActivity`), step 2 the wide photos
+  and Highlights cuts from `wide.mp4` (`wideViews` and `highlights` in `engine.js`).
 - Videos can be shared to the app from other apps.
 - Use AICore features where the Pixel has them.
 
@@ -63,6 +63,9 @@ Not tested anywhere, so suspect these first:
   keeps the buttons in place even if the window turns anyway. `held` decides both the words and how the recording is turned.
 - **The camera's look** (Dec 2026): the shutter's ring has a piece per second of the chosen length. Unfolded, the buttons go beside the picture (`roomy`).
   Words only appear when something changed or isn't as asked (`trouble`). Labels like "Normal lens only" are also what `ci/try.sh` taps.
+- **An upright wide picture loses its bottom quarter** (`wideShare`): that's where the legs of whoever films are, and everything the normal lens
+  sees is above it. The finder can't be trusted with legs: it calls them a couch or a bed. The setting `wide` turns wide views off.
+- **The wide view isn't steadied**: measured on three real pairs it moves less in the picture than the normal one, and only twists a little more.
 - **The preview fills the screen only if at least 75% of the picture still shows** (folded 81%, unfolded 58%). The small outline
   shows what's recorded and switches; the choice is kept apart for each screen.
 - **Steadying only helps the normal lens.** Measured on the Pixel by the twist left at 4-12 Hz: normal .070 off, .007 on; wide .072 off,
@@ -130,7 +133,7 @@ Not tested anywhere, so suspect these first:
 ## Testing
 Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/google-chrome`).
 
-    python3 tools/test_engine.py video.mp4 out/engine      # writes every item, prints timings and scores
+    python3 tools/test_engine.py video.mp4 out/engine [wide.mp4]  # writes every item, prints timings and scores
     python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
     python3 tools/test_button.py [out]                     # the Record button: tap, hold, swipe
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
@@ -165,5 +168,5 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 ## Next, probably
 1. Hear how it does on the Pixel: speed, picks, whether Nano's titles and choices are any good.
 2. Fix whatever that turns up from the untested list above.
-3. Step 2: wide photos of the best moments, and cuts between both views in Highlights.
+3. The wide views on the phone: how they look with people, and how much longer a take takes.
 4. 60 s recordings, if 30 s ones don't make the phone too hot.
