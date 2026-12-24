@@ -20,6 +20,38 @@ adb shell cmd package query-activities --brief -a android.intent.action.SEND_MUL
 adb logcat -c
 adb shell settings put global hide_error_dialogs 1 # Slow emulators show "Pixel Launcher isn't responding" over the app.
 adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
+
+tap() { # Taps a button by its text.
+  local n; at= # The first look often misses what's inside a web page, so look again.
+  for n in 1 2 3 4; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
+    at=$(python3 -c "import re,sys; m=re.search(r'(?:text|content-desc)=\"$1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('ui.xml').read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else ''")
+    [ -n "$at" ] && break; sleep 3
+  done
+  echo "tap $1: $at"; [ -n "$at" ] && adb shell input tap $at
+}
+
+adb shell pm grant $P android.permission.CAMERA; adb shell pm grant $P android.permission.RECORD_AUDIO
+top() { adb shell dumpsys activity activities | grep -m1 topResumedActivity; }
+# Waits for a screen to be on top, or with "not" for any other than ours, and says which it is.
+await() { local n t; for n in $(seq 1 15); do t=$(top); echo "$t" | grep -q "$P/.$1" && [ "$2" != not ] && return 0; [ "$2" = not ] && [ -n "$t" ] && ! echo "$t" | grep -qiE "$P/|launcher" && { echo "Opened: $t"; return 0; }; sleep 2; done; echo "On top: $t"; return 1; }
+# Record: held and swiped up it opens the phone's camera, tapped it opens ours, where a button opens the phone's too.
+adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
+# Just after a start uiautomator sees nothing of the page, so this goes by place: right of the middle, near the bottom.
+read W H < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x " "); X=$((W * 71 / 100)); Y=$((H * 928 / 1000)); echo "Record is at $X $Y"; shot 6-home
+adb shell input tap $X $Y
+await LensActivity || { echo "Missing: our camera after a tap on Record"; exit 1; }
+sleep 6; shot 6a-ours; tap "Phone camera" || { echo "Missing: the phone camera button"; exit 1; }
+await "" not || { echo "Missing: the phone's camera after its button"; exit 1; }
+sleep 4; shot 6b-phone; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
+# Held and let go, the button for the phone's camera stays, right above.
+adb shell input swipe $X $Y $X $Y 1200; sleep 1; shot 6c-stays; adb logcat -d -s SingleTakeWeb | grep "Record:"
+adb logcat -d -s SingleTakeWeb | grep -q "Record: held" || { echo "Missing: holding Record"; exit 1; }
+adb logcat -d -s SingleTakeWeb | grep -q "Record: touch taken away" && { echo "Missing: Android takes the hold away"; exit 1; }
+adb shell input tap $((W / 2)) $((H / 2)); sleep 1
+adb shell input motionevent DOWN $X $Y; sleep 2; shot 6d-held; adb shell input motionevent MOVE $X $((Y - 120)); adb shell input motionevent MOVE $X $((Y - 220)); adb shell input motionevent UP $X $((Y - 220))
+await "" not || { echo "Missing: the phone's camera after holding Record and swiping up"; exit 1; }
+adb shell am force-stop $P
 adb push test.mp4 $D/test.mp4
 send() { adb shell am start -W -n $P/.MainActivity -a android.intent.action.SEND -t video/mp4 --es testFile test.mp4; }
 gallery() { adb shell ls "'/sdcard/DCIM/Single Take'" 2>/dev/null | wc -l; }
@@ -45,16 +77,7 @@ echo "Finished off screen after about $((i * 10)) s: $(echo "$T" | grep -c '"don
 sleep 4; adb shell dumpsys notification --noredact | grep -q 'Your take is ready' || { echo "Missing: the notification that it's ready"; exit 1; }
 adb shell dumpsys activity services $P | grep -q 'isForeground=true' && { echo "Missing: the end of the background service"; exit 1; }
 adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell am start -W -n $P/.MainActivity; sleep 5; shot 3-take
-tap() { # Taps a button by its text.
-  local n; at= # The first look often misses what's inside a web page, so look again.
-  for n in 1 2 3 4; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
-    at=$(python3 -c "import re,sys; m=re.search(r'(?:text|content-desc)=\"$1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('ui.xml').read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else ''")
-    [ -n "$at" ] && break; sleep 3
-  done
-  echo "tap $1: $at"; [ -n "$at" ] && adb shell input tap $at
-}
-tap "Save all"; ROW=${at#* }; sleep 12; shot 4-saved
+tap "Save all"; sleep 12; shot 4-saved
 SAVED=$(gallery)
 echo "Saved to gallery: $SAVED"
 CLIPS=$(adb shell content query --uri content://media/external/video/media --projection _display_name:is_pending | grep SingleTake_ | grep -c is_pending=0)
@@ -77,22 +100,6 @@ MADE=$(python3 -c 'import json; print(len(json.load(open("tryout/take.json"))["i
 both() { local n; for n in $(seq 1 12); do [ "$(gallery)" -eq $((BEFORE + 2)) ] && { echo "Both in the gallery, look $n"; return 0; }; sleep 5; done; return 1; }
 
 # The two-lens camera, with one pretend camera going into both files.
-adb shell pm grant $P android.permission.CAMERA; adb shell pm grant $P android.permission.RECORD_AUDIO
-top() { adb shell dumpsys activity activities | grep -m1 topResumedActivity; }
-# Waits for a screen to be on top, or with "not" for any other than ours, and says which it is.
-await() { local n t; for n in $(seq 1 15); do t=$(top); echo "$t" | grep -q "$P/.$1" && [ "$2" != not ] && return 0; [ "$2" = not ] && [ -n "$t" ] && ! echo "$t" | grep -qiE "$P/|launcher" && { echo "Opened: $t"; return 0; }; sleep 2; done; echo "On top: $t"; return 1; }
-# Record: held and swiped up it opens the phone's camera, tapped it opens ours, where a button opens the phone's too.
-adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
-# Just after a start uiautomator sees nothing of the page, so this goes by place: right of the middle, in the same row as Save all was.
-X=$(($(adb shell wm size | tail -1 | grep -oE '[0-9]+x' | tr -d x) * 71 / 100)); Y=$ROW; echo "Record is at $X $Y"; shot 6-home
-adb shell input tap $X $Y
-await LensActivity || { echo "Missing: our camera after a tap on Record"; exit 1; }
-sleep 6; shot 6a-ours; tap "Phone camera" || { echo "Missing: the phone camera button"; exit 1; }
-await "" not || { echo "Missing: the phone's camera after its button"; exit 1; }
-sleep 4; shot 6b-phone; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity --ez pretendLenses true; sleep 10
-adb shell input motionevent DOWN $X $Y; sleep 1; shot 6c-held; adb shell input motionevent MOVE $X $((Y - 120)); adb shell input motionevent MOVE $X $((Y - 220)); adb shell input motionevent UP $X $((Y - 220))
-await "" not || { echo "Missing: the phone's camera after holding Record and swiping up"; exit 1; }
-adb shell am force-stop $P
 adb logcat -c; BEFORE=$(gallery)
 adb shell am start -W -n $P/.MainActivity --ez testLenses true; sleep 10; shot 6-lenses
 tap Record || { echo "Missing: the record button"; exit 1; }
