@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.39)
+## State (24 Dec 2026, release v0.1.40)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -51,6 +51,7 @@ Not tested anywhere, so suspect these first:
   `LensActivity` needs the CAMERA permission in the manifest, Android refuses `ACTION_VIDEO_CAPTURE` too until it's granted, so it's asked for first (`allowed`).
 - **One Record button** (`offerPhone` in `app.js`): a tap opens `LensActivity`, holding or swiping up offers the phone's camera. Without two
   usable lenses (`hasBoth`) it's always the phone's camera. The hint shows on five openings, or until the gesture is used. `tools/test_button.py` covers it.
+- **Holding a take on the home screen deletes it** (`removeTake`, the same question as the bin inside). `tools/test_home.py` covers it.
 - **With one lens chosen, or if the phone refuses both lenses, only the normal one films** (`Plan.wide`, one file in `TwinRecorder`). `shift` then means nothing.
 - **Two lenses are physical streams 2 and 3 of camera 0** on the Pixel 10 Pro Fold. Tested there with no stabilisation, sound or
   preview: 4K30 and 1080p60 both hold with no drops, and matching frames have identical times in both files.
@@ -143,6 +144,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_engine.py video.mp4 out/engine [wide.mp4]  # writes every item, prints timings and scores
     python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
     python3 tools/test_button.py [out]                     # the Record button: tap, hold, swipe
+    python3 tools/test_home.py [out]                       # holding a take to delete it
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
     node tools/test_slow.mjs; node tools/test_pick.mjs     # quick checks of the rules, also run on every build
 

@@ -85,6 +85,7 @@ function drawHome() {
     const face = t.items.find(i => i.best) || t.items.find(i => i.thumb); if (face) b.querySelector('img').src = url(t.id, face.thumb);
     b.querySelector('b').textContent = t.title || when(t.created);
     b.querySelector('small').textContent = (t.done === false ? 'Not finished' : `${t.items.length} items`) + (t.title ? ' · ' + when(t.created) : '');
+    hold(b, () => { if (screen !== 'home') return; App.buzz(); removeTake(t); });
     b.onclick = () => openTake(t); return b;
   }));
 }
@@ -355,7 +356,7 @@ function hold(c, then) {
   let timer, fired;
   c.addEventListener('pointerdown', () => { fired = false; timer = setTimeout(() => { fired = true; then(); }, 450); });
   for (const e of ['pointerup', 'pointercancel', 'pointerleave']) c.addEventListener(e, () => clearTimeout(timer));
-  c.addEventListener('click', e => { if (fired) { fired = false; e.stopImmediatePropagation(); } }, true);
+  c.addEventListener('click', e => { const was = fired; fired = false; if (was && e.detail) e.stopImmediatePropagation(); }, true); // A keyboard or TalkBack clicks without a touch.
   c.addEventListener('contextmenu', e => e.preventDefault());
 }
 function pick(items) {
@@ -412,7 +413,12 @@ async function save(items) {
 const unsaved = t => [...t.items.filter(i => !i.saved && (i.kind !== 'original' || t.camera)), ...(t.wide && !t.wide.saved ? [t.wide] : [])];
 $('save').onclick = () => { const all = (picked || [open.t.items[open.i]]).filter(i => !i.saved); all.length ? save(all) : toast('Already in your gallery'); };
 $('saveAll').onclick = () => { if (picked) return removeItems(picked); const all = unsaved(open.t); all.length ? save(all) : toast('Everything is already in your gallery'); };
-$('bin').onclick = async () => { const { t } = open, recording = t.camera && t.items.some(i => i.kind === 'original' && !i.saved), wide = t.wide && !t.wide.saved; if (await confirm(recording || wide ? `Delete this take? ${gone(recording, wide)}` : 'Delete this take? Anything you saved to your gallery stays there.', 'Keep', 'Delete')) { App.remove(t.id); show('home'); } };
+/** Asks, then deletes a whole take: the bin in a take, or a long press on the home screen. */
+async function removeTake(t) {
+  const recording = t.camera && t.items.some(i => i.kind === 'original' && !i.saved), wide = t.wide && !t.wide.saved;
+  if (await confirm(recording || wide ? `Delete this take? ${gone(recording, wide)}` : 'Delete this take? Anything you saved to your gallery stays there.', 'Keep', 'Delete')) { App.remove(t.id); show('home'); }
+}
+$('bin').onclick = () => removeTake(open.t);
 $('ask').querySelectorAll('button').forEach(b => b.onclick = () => answer?.(b.value === 'yes'));
 $('ask').onclose = () => { if (!$('ask').open) answer?.(null); };
 
