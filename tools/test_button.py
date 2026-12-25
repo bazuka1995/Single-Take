@@ -3,7 +3,7 @@ import sys,os,mimetypes
 from playwright.sync_api import sync_playwright
 W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/assets/www'); S=sys.argv[1] if len(sys.argv)>1 else None
 if S: os.makedirs(S,exist_ok=True)
-MOCK="""window._opened=[];window.App={colours:()=>'{}',list:()=>JSON.stringify([...Array(12).keys()].map(i=>({id:'t'+i,created:i,taken:i,done:true,title:'Take '+i,items:[{name:'o.mp4',kind:'original',title:'Original video',type:'video',saved:true}]}))),ready(){window._ready=1},record(){_opened.push('phone')},recordBoth(){_opened.push('both')},buzz(){window._buzz=1},
+MOCK="""window._opened=[];window.App={colours:()=>'{}',list:()=>JSON.stringify([...Array(12).keys()].map(i=>({id:'t'+i,created:i,taken:i,done:true,title:'Take '+i,items:[{name:'o.mp4',kind:'original',title:'Original video',type:'video',saved:true}]}))),ready(){window._ready=1},share(){},record(){_opened.push('phone')},recordBoth(){_opened.push('both')},buzz(){window._buzz=1},
 hasBoth:()=>%s,length:()=>15,nanoStatus(c){setTimeout(()=>fromApp('reply',{call:c,value:'none'}))},pick(){},working(){},progress(){},note(){}}"""
 bad=0
 def check(name,got,want):

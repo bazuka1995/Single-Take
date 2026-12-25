@@ -425,6 +425,7 @@ class LensActivity : ComponentActivity() {
             try {
                 check(s != null && r != null && p != null && screen != null) { "The camera isn't ready" }
                 Report.add("filming, turned $turn, ${Report.heat(this)}")
+                if (Build.VERSION.SDK_INT >= 30) runCatching { s.device.cameraAudioRestriction = CameraDevice.AUDIO_RESTRICTION_VIBRATION_SOUND }
                 r.start(turn, sound)
                 s.setRepeatingRequest(request(s.device, p, listOf(screen) + r.surfaces), counter, work)
                 runOnUiThread { began = SystemClock.elapsedRealtime(); this.screen.filming(true); tick() }
@@ -476,6 +477,7 @@ class LensActivity : ComponentActivity() {
                     when {
                         // Closed from outside, by a tap on a notification or the app's icon. Too late for a result.
                         isFinishing || isDestroyed -> missed?.invoke(name.takeIf { kept }, result?.shiftUs)
+                        kept && missed != null && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> { missed?.invoke(name, result!!.shiftUs); finish() }
                         !kept -> problem()
                         else -> { setResult(Activity.RESULT_OK, Intent().putExtra("file", name).putExtra("shift", result!!.shiftUs).putExtra("hot", overheated)); finish() }
                     }

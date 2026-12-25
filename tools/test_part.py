@@ -9,7 +9,7 @@ def build(to,before,after,late,turn):
     """Stripes, the first seconds of the video, and stripes again. `late` is when its clock begins, and `turn` how far it's to be turned."""
     size='640:480'; stripes=lambda s:f"nullsrc=s=16x64:r=30:d={s},format=yuv420p,geq=lum='if(mod(floor((Y+N*3)/8),2),235,16)':cb=128:cr=128,scale={size}:flags=neighbor,setsar=1"
     tone=lambda s:f'sine=f=3000:r=48000:d={s},volume=6,aformat=channel_layouts=stereo'
-    ff('-i',vid,'-filter_complex',f'{stripes(before)}[a];{stripes(after)}[c];[0:v]trim=0:{LONG},fps=30,scale={size},setsar=1,format=yuv420p[b];[a][b][c]concat=n=3,setpts=N/30/TB[v];{tone(before)}[x];sine=f=300:r=48000:d={LONG},volume=.5,aformat=channel_layouts=stereo[y];{tone(after)}[z];[x][y][z]concat=n=3:v=0:a=1[s]',
+    ff('-i',vid,'-filter_complex',f'{stripes(before)}[a];{stripes(after)}[c];[0:v]trim=0:{LONG},fps=30,trim=end_frame={LONG*30},scale={size},setsar=1,format=yuv420p[b];[a][b][c]concat=n=3,setpts=N/30/TB[v];{tone(before)}[x];sine=f=300:r=48000:d={LONG},volume=.5,aformat=channel_layouts=stereo[y];{tone(after)}[z];[x][y][z]concat=n=3:v=0:a=1[s]',
        '-map','[v]','-map','[s]','-c:v','libx264','-g',48,'-crf',18,'-r',30,'-c:a','aac',out+'/flat.mp4')
     ff('-display_rotation',turn,'-itsoffset',late,'-i',out+'/flat.mp4','-c','copy',to)
 def striped(f,turned):
@@ -36,11 +36,14 @@ const v=await E.makeClip(await get('/in.mp4'),{kind:'highlight',size:'long',part
 const s=r.analysis.frames.map(f=>f.t);return {failed:r.failed,duration:r.duration,first:Math.min(...s),last:Math.max(...s)}}'''
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROME','/usr/bin/google-chrome'),args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
-    for name,late,turn,part,shift in (('plain, with a wide video',0,0,True,SHIFT),('turned, with a late clock',1.5,-90,True,None),('without a part',0,0,False,None)):
+    for name,late,turn,part,shift in (('plain, with a wide video',0,0,True,SHIFT),('turned, with a late clock',1.5,-90,True,None),('without a part',0,0,False,None),('cut elsewhere',0,0,False,None)):
         d=out+'/'+name.split(',')[0].replace(' ','-'); os.makedirs(d,exist_ok=True); [os.remove(d+'/'+f) for f in os.listdir(d)]; src,wide=d+'/in.mov',d+'/wide.mov'
         build(src,A,END,late,turn); build(wide,A-SHIFT,END,0,0)
         if not turn: check('the test video has stripes only outside the middle',[i for i,s in enumerate(striped(src,False)) if s]==[*range(A*30),*range(B*30,(B+END)*30)],True)
-        pg=b.new_page(); pg.set_default_timeout(900000); made=[]
+        # Other apps may cut a video without making it again. What was cut off is then still in the file, before its start, and no player shows it.
+        cut=name=='cut elsewhere'
+        if cut: whole=d+'/whole.mov'; os.rename(src,whole); ff('-ss',A,'-i',whole,'-t',LONG-.2,'-c','copy',src)
+        pg=b.new_page(user_agent='Mozilla/5.0 (Linux; Android 17; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36'); pg.set_default_timeout(900000); made=[]
         def h(r):
             u=r.request.url.split('app.local/')[1]; f={'in.mp4':src,'wide.mp4':wide}.get(u) or os.path.join(W,u)
             if u=='': return r.fulfill(body='<html></html>',content_type='text/html')
@@ -55,6 +58,7 @@ with sync_playwright() as p:
         kinds={n[3:].split('.')[0] for n in made} # A crop and a collage depend on what's in the video.
         check(name+': every kind is made',{'best','filter','highlight','boomerang','reverse','slow','fast',*(['wide'] if shift is not None else [])}-kinds,set())
         if part: check(name+': nothing comes from outside the part',[leaks,tone[0],r['first']>=A+late,r['last']<B+late,round(r['duration'],2)],[[],0,True,True,LONG])
+        elif cut: check(name+': nothing comes from what was cut off',[leaks,tone[0],r['first']>=0,abs(r['duration']-LONG+.2)<.1],[[],0,True,True])
         else: check(name+': outside shows up, so this test would see it',bool(leaks) and tone[0]>0,True)
     b.close()
 sys.exit(bad>0)

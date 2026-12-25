@@ -1,11 +1,12 @@
 # Runs the engine on a video in desktop Chrome: python3 tools/test_engine.py video.mp4 outdir [wide.mp4 [shift]] (EVEN_CALM=1 makes everything anyway)
+# Says it's Android, as the library that reads video then works differently: it copies each frame.
 import sys,os,mimetypes,time,base64,json
 from playwright.sync_api import sync_playwright
 W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/assets/www')
 vid=sys.argv[1]; out=sys.argv[2]; os.makedirs(out,exist_ok=True); wide=sys.argv[3] if len(sys.argv)>3 else None; shift=float(sys.argv[4]) if len(sys.argv)>4 else 0
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROME','/usr/bin/google-chrome'),args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
-    pg=b.new_page(); pg.on('console',lambda m:print('  >',m.text[:300]))
+    pg=b.new_page(user_agent='Mozilla/5.0 (Linux; Android 17; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36'); pg.on('console',lambda m:print('  >',m.text[:300]))
     def h(r):
         u=r.request.url.split('app.local/')[1].split('?')[0]
         if u=='': return r.fulfill(body='<html></html>',content_type='text/html')

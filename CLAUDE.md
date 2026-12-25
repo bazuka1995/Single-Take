@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (24 Dec 2026, release v0.1.43)
+## State (25 Dec 2026, release v0.1.44)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -15,6 +15,8 @@ Not tested anywhere, so suspect these first:
 - the page crashing for lack of memory (`onRenderProcessGone`): the restart and the lighter second try have only been
   tried with a pretend crash
 - how HDR video looks
+- Gemini Nano without Google's usage reports (`TransportBackendDiscovery` in the manifest). If a top pick no longer says it was chosen by Nano, suspect this first
+- leaving the camera with the power button, and whether messages really stay silent while filming
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
 - trimming, extra clips and other Highlights versions on a phone, how the new Playful tune sounds, and the app icon's Record shortcut from a real launcher
 - the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
@@ -45,13 +47,14 @@ Not tested anywhere, so suspect these first:
 - `Work.kt`: the background service and its notifications.
 - `Report.kt`: the test report (Settings, Share test report), for when the phone isn't near a computer. `Report.add` also logs. Only
   technical details: never titles, file names or what's in a picture. `Timing` sums up when frames came.
-- `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them.
+- `www/lib`, `www/models`: Human 3.3.6 and Mediabunny 1.66.8, copied from npm. Don't edit them. `lib/NOTICE.txt` has the credits; add to it with anything new.
 - A take is a folder, `files/takes/<id>/`: the original, the items, `-t.jpg` thumbnails and `take.json`. `take.json` exists
   from the moment the video is in, with `done: false` until everything is made. No `take.json` means a half-copied video.
 
 ## Why it's like this
 - **A web page inside a native shell**, so the whole engine can be tested in desktop Chrome with no phone. WebCodecs uses
-  the phone's own video hardware. Everything is served from inside the app; there is no internet permission in our manifest.
+  the phone's own video hardware. Everything is served from inside the app; the manifest takes out the internet permission that ML Kit brings
+  along for usage reports, together with the service that sends them. Never only one of the two: the library may crash if it tries and isn't allowed.
 - **The phone's camera app is still offered** (hold and swipe, or the button inside), and is all there is without two lenses. Because
   `LensActivity` needs the CAMERA permission in the manifest, Android refuses `ACTION_VIDEO_CAPTURE` too until it's granted, so it's asked for first (`allowed`).
 - **One Record button** (`offerPhone` in `app.js`): a tap opens `LensActivity`, holding or swiping up offers the phone's camera. Without two
@@ -61,8 +64,18 @@ Not tested anywhere, so suspect these first:
 - **`name` and `star` in `take.json` are the person's**, `title` is the automatic name; `called` picks. A save, a kept frame or a take being made can hold an older copy of the
   take, so `take.json` is only written by `put`, which lays `marks` (what was chosen since the page opened) over it. Never call `App.writeMeta` elsewhere. `tools/test_names.py` covers both.
 - **The page is told how high the keyboard is** (`--k`), as Android no longer makes room for it by itself.
+- **The take screen** (Dec 2026): the strip is one row in the order of `GROUPS`, with a button per kind above it, as ten small pictures in a row said nothing. The picture gets all
+  the height that's left, so what can be made from the original sits in one row. Lying down, picture and buttons are side by side (`max-height:520px`). `fill` shows the small
+  picture at once, in the right shape, until the real one has loaded. Delete is always red, and nothing else is.
+- **Settings are a full screen**, grouped by what comes out. It's still a dialog, so `goBack` closes it first.
+- **Messages are a popover** (`toast`), or an open dialog hides them.
+- **Try again keeps what the person picked** (`kept`) and asks before replacing the rest. A take that was there before the try is never removed by it (`again`).
+- **Anything slow must read the take again before writing it** (`current`): it may have been closed, changed and opened again. An old copy used to wipe newer items.
+- **`stood` is which video stood still**, not that one did: a clip that arrives while the person is away must still play.
 - **Holding a take on the home screen ticks it** (`tick`, `toggle`), then taps add more, with Select all and one Delete (`removeTakes`, also the bin inside a take).
   `hold` cancels the tap that follows it: letting go used to press whatever had appeared under the finger. `tools/test_home.py` covers it.
+- **A recording that ends with Home or the power button is handed over by `missed`**, not as a result: Android keeps results until the main screen is back, and everything waited for it.
+- **A take's id comes from `newId`**, never straight from the clock: videos shared together start in the same millisecond, and two of them ended up in one file.
 - **With one lens chosen, or if the phone refuses both lenses, only the normal one films** (`Plan.wide`, one file in `TwinRecorder`). `shift` then means nothing.
 - **Two lenses are physical streams 2 and 3 of camera 0** on the Pixel 10 Pro Fold. Tested there with no stabilisation, sound or
   preview: 4K30 and 1080p60 both hold with no drops, and matching frames have identical times in both files.
@@ -138,6 +151,14 @@ Not tested anywhere, so suspect these first:
 - **`moments.json` holds what the Highlights need of the analysis** (up to 25 KB), so another version doesn't look at the video again. Not in `take.json`, which is read for every
   take each time the home screen is drawn. Older takes have none: they're analysed again, once. The best shots come from the take as it is now.
 - **`playful` music is only for other versions**: `styleFor` never picks it. Nobody has listened to it. Its `hop` branch in `compose` leaves the other tunes as they were.
+- **`lively` is 900/7 beats a minute** and every other tune fits whole frames too, or the cuts slip off the beat. In `hit` the volume starts at 0: otherwise the sample before a hit
+  plays at full strength, a loud click. `tools/test_sound.py` listens for those.
+- **`cutPlan` stops when the next moment scores under a fifth of the best**: a short video that began with the lens covered opened on black. At a quarter, ordinary Lively films change.
+- **Human's own picture filter stays off**: it sets a brightness from the first picture it ever sees and keeps it, so a black first frame cost every later take its faces.
+- **`open` never starts before 0**: a video cut in another app can still hold what was cut off, with times below zero. No player shows it, and neither may we.
+- **Black and white gets its contrast from soft light** (`punch`), as a contrast filter turned a black cat into a flat shape.
+- **Every decoded frame is copied at full size on Android** (Mediabunny's way round a Chromium bug). Copying at the clip's size saved a quarter to a third in desktop Chrome; on the Pixel it may
+  be only seconds. Wait for the report's `seconds:` line, and only do it if "decoding" is large. Code pretending to be Android in the tests runs that path.
 - **`breathe` uses MessageChannel**, not setTimeout, which is slowed right down when the app is in the background.
 - **Face sharpness is measured separately**: a blurred person in front of a crisp wall used to win. Frames scoring under
   72% of the best are dropped, which removes empty scenes after people leave.
@@ -189,7 +210,9 @@ Not tested anywhere, so suspect these first:
 Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/google-chrome`).
 
     python3 tools/test_engine.py video.mp4 out/engine [wide.mp4]  # writes every item, prints timings and scores
-    python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen
+    python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen, to look at: it checks nothing
+    python3 tools/test_app.py [out]                        # what could lose a recording, settings, saving, and things that happen at once
+    python3 tools/test_sound.py                            # clicks in the music
     python3 tools/test_button.py [out]                     # the Record button: tap, hold, swipe
     python3 tools/test_home.py [out]                       # ticking takes and deleting them
     python3 tools/test_space.py [out]                      # Free up space, with a pretend gallery
@@ -200,7 +223,10 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_more.py [out]                       # more clips for a finished take, with a pretend engine
     python3 tools/test_moment.py video.mp4 [out]           # finds the frames of such clips in the video again
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
-    node tools/test_slow.mjs; node tools/test_pick.mjs; node tools/test_clips.mjs; node tools/test_reverse.mjs  # quick checks of the rules, also run on every build
+    node tools/test_slow.mjs; node tools/test_pick.mjs; node tools/test_clips.mjs; node tools/test_reverse.mjs  # quick checks of the rules
+
+The node checks and every test above that needs no video also run before each release (`pages` in `build.yml`). When fixing something in `app.js`, add its case to `test_app.py`
+and see it fail without the fix.
 
 Without a GPU the analysis takes 1 to 3 minutes for a 10 s clip; that says nothing about a phone. Look at the pictures,
 not just the exit code. Use a clip of 5 s or more, or highlights and fast forward are skipped. Intel's `sample-videos`
@@ -217,7 +243,8 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 - The debug build allows `chrome://inspect` and `run-as`.
 
 ## Building and releasing
-- Running the workflow by hand on another branch builds and tests it without publishing.
+- Running the workflow by hand on another branch builds and tests it without publishing, and doesn't get in the way of a release.
+- Only the last job may write to the repository. Other people's actions are named by commit; look now and then whether a newer one is wanted.
 - Every push to `main` builds, runs `ci/try.sh` on an emulator (about 10 to 20 minutes) and **publishes a release** if it
   passes. Put `[skip ci]` in the commit message for changes to notes only.
 - The version is the GitHub run number, so each release installs over the last. A local build is always version 1 and
@@ -225,8 +252,11 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 - Claude Code's cloud sessions can build the app: `ANDROID_HOME=/opt/android-sdk ./gradlew assembleDebug`. Regular chat
   can't, so there the Kotlin only compiles on GitHub. Neither can download build artifacts, only job logs, which is why `ci/try.sh` prints its screenshots into the log as `SHOT name base64`.
 - The ML Kit GenAI API differs from many examples online: several images need `Content.Builder().image(..).text(..)`.
-- `app/debug.keystore` signs releases and is public. Fine for personal use. Changing it means uninstalling the app, which
-  deletes its takes. A Play Store release needs a private key.
+- `app/debug.keystore` signs releases and is public. Fine for personal use. It can be changed without uninstalling, by
+  signing with both keys (`apksigner rotate`, then `sign --lineage … --rotation-min-sdk-version 28`): checked on the APK, not tried on a phone. If the new key is then lost, updates do need an uninstall, which deletes
+  the takes. A Play Store release needs a private key.
+- From some time in 2027 Android refuses unregistered apps from outside the Play Store, updates included. The README says what to do. Never tell anyone to uninstall to get past it.
+- R8 would make the APK 13 MB instead of 23, but nothing tries the release build before it's published, and a broken Nano would look like a phone without it. Not worth it as it is.
 
 ## Next, probably
 1. Hear how it does on the Pixel: speed, picks, whether Nano's titles and choices are any good.

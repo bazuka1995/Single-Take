@@ -18,8 +18,8 @@ window.fromApp = (event, d) => {
   if (event === 'nanoProgress') showNano(d);
   if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && t.id !== job?.id && !queue.some(q => q.id === t.id)) openTake(t); }
   if (event === 'filming') pauseMaking(d.on);
-  if (event === 'hidden') { away = true; quiet(); }
-  if (event === 'shown') { away = false; if (missed) { missed = false; toast('You’d left the app, so all of your video is used'); } checkNano().then(askLater); if (screen === 'work') play($('source')); if (screen === 'take') play(playing()); }
+  if (event === 'hidden') { away = true; const v = playing(); stood = v?.controls && v.paused ? v : null; quiet(); }
+  if (event === 'shown') { away = false; if (missed) { missed = false; toast('You’d left the app, so all of your video is used'); } checkNano().then(askLater); if (screen === 'work') play($('source')); if (screen === 'take' && playing() !== stood) play(playing()); }
 };
 for (const [k, v] of Object.entries(JSON.parse(App.colours()))) document.documentElement.style.setProperty('--' + k, v);
 
@@ -47,7 +47,7 @@ function mark(id, change) {
 const url = (id, name) => `takes/${id}/${name}`;
 
 let toastTimer;
-function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), Math.max(3200, t.length * 60)); }
+function toast(t) { $('toast').textContent = t; $('toast').hidePopover?.(); $('toast').showPopover?.(); $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), Math.max(3200, t.length * 60)); }
 
 // ---------- Moving between screens ----------
 let screen = 'home', open = null;
@@ -56,15 +56,17 @@ let ticked = null;
 const playing = () => open && $('pager').children[open.i]?.querySelector('video');
 /** Whether the person has left the app. A take carries on being made, but nothing may start playing. */
 let away = false;
+/** The original, if it was paused when the person left: they may have stopped it at a moment they want. */
+let stood = null;
 const play = v => { if (!away) v?.play().catch(() => {}); };
 /** Pauses everything. Hiding a video doesn't stop its sound. */
 const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
   if (s !== 'trim') leaveTrim?.(null);
-  if (s === 'trim' && open) { pick(null); open = null; clearPager(); } // Or its video stays in memory, and may start playing.
+  if (s !== 'take' && open) { pick(null); open = null; clearPager(); } // Or its video stays in memory, and may start playing.
   screen = s; ticked = null; quiet(); bubble(false); $('version').close();
   for (const k of ['home', 'work', 'trim', 'take']) $(k).hidden = k !== s;
-  if (s === 'home') { open = null; clearPager(); drawHome(); }
+  if (s === 'home') drawHome();
   if (s === 'work') play($('source'));
 }
 let answer = null;
@@ -183,7 +185,7 @@ function drawLengths() {
 }
 $('report').onclick = () => App.shareReport();
 $('gear').onclick = () => { drawLengths(); if (!freeing) $('freed').textContent = ''; $('opts').showModal(); }; $('optsDone').onclick = () => $('opts').close();
-$('now').onclick = () => { const t = !job && extra?.on && list().find(t => t.id === extra.id); t ? openTake(t, Math.max(0, t.items.findIndex(i => i.name === extra.after))) : show('work'); };
+$('now').onclick = () => { const t = !job && extra?.on && list().find(t => t.id === extra.id); t ? openTake(t, Math.max(0, t.items.findIndex(i => i.name === extra.after))) : job && show('work'); };
 // The browser only stops at the end of the part the first time.
 $('source').ontimeupdate = () => { if (job?.part && $('source').currentTime >= job.part.to) $('source').pause(); };
 
@@ -287,13 +289,14 @@ async function add({ one, ...t }) {
     const go = await mayMake(t, one).catch(e => { console.warn('ask', e); return true; }); inTurn--; done();
     if (!go) {
       // It stays on the home screen, not finished, so nothing is lost.
-      t.why ||= 'You haven’t made this one yet.'; put(t); letGo(t);
+      t.why ||= UNMADE; put(t); letGo(t);
       if (one === true) toast('Your video is kept here for later');
       if (screen === 'trim') show('home'); else if (screen === 'home') drawHome(); return;
     }
   }
-  handed.delete(t.id); queue.push(t); if (job || extra?.on) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'trim') show('home'); if (screen === 'home') drawHome(); } else work(!ticked && !leaveTrim && !$('naming').open); // Not under someone's fingers while they're choosing or typing.
+  handed.delete(t.id); queue.push(t); if (job || extra?.on) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'trim') show('home'); if (screen === 'home') drawHome(); } else work(!ticked && !picked && !answer && !leaveTrim && !$('naming').open); // Not under someone's fingers while they're choosing, answering or typing.
 }
+const CLOSED = 'The app was closed before this take was done.', UNMADE = 'You haven’t made this one yet.';
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
   if (!t) return;
@@ -306,7 +309,7 @@ function crashed(id) {
 const cell = (id, it) => { const c = el('button', 'cell', '<img alt="">' + (it.type === 'video' ? PLAY : it.best ? CROWN : '')); if (it.thumb) c.querySelector('img').src = url(id, it.thumb); c.setAttribute('aria-label', it.title); return c; };
 function progress(p, text) {
   if (p != null) document.querySelectorAll('.bar i').forEach(i => i.style.width = p * 100 + '%');
-  $('step').textContent = $('nowText').textContent = text;
+  $('step').textContent = text; $('nowText').textContent = text + (queue.length ? ` · ${queue.length} more waiting` : '');
   App.progress(p == null ? -1 : Math.round(p * 100), text);
 }
 const LATER = 'it only works with the app on screen';
@@ -325,6 +328,8 @@ async function askNano(photos) {
   }
   return { v: null, says: why };
 }
+/** The take as it is now: on the screen, or else as it's written down. One that was open when something slow began may be an old copy, if it was closed and opened again. */
+const current = id => open?.t.id === id ? open.t : list().find(t => t.id === id);
 let asking = '';
 /** Takes made while the app was off screen have Nano's choice waiting (`later`). Asks for them once it's back. */
 async function askLater() {
@@ -339,7 +344,7 @@ async function askLater() {
   while (r.v && busy()) await new Promise(r => setTimeout(r, 500));
   asking = '';
   // Things may have been saved or deleted meanwhile, so start from how the take is now.
-  const now = open?.t.id === t.id ? open.t : list().find(x => x.id === t.id);
+  const now = current(t.id); let kept = true;
   if (now && r.says !== LATER) {
     now.later = false; now.nanoSays = shots.length > 1 ? r.says : '';
     if (r.v) {
@@ -350,10 +355,10 @@ async function askLater() {
       now.nano = left[0]?.name === shots[r.v.best].name; now.title = now.title || r.v.title;
       if (seen) openTake(now, now.items.indexOf(seen));
     }
-    put(now);
+    kept = put(now);
     if (open?.t === now) showBy(); else if (screen === 'home') drawHome();
   }
-  if (r.says !== LATER) askLater();
+  if (r.says !== LATER && kept) askLater(); // Or the same take would be asked about for ever.
 }
 /** A photo made small enough for Nano. */
 async function small(src) {
@@ -364,11 +369,12 @@ async function small(src) {
 async function work(front) {
   if (job || extra?.on) return;
   if (!queue.length) return makeExtra();
-  const t = queue.shift(), { id } = t, original = t.items.find(i => i.kind === 'original'), left = t.items.filter(i => i !== original);
-  // Anything left from an earlier try is made again.
+  const t = queue.shift(), { id } = t, original = t.items.find(i => i.kind === 'original'), chosen = t.items.filter(i => i.kind === 'kept'), left = t.items.filter(i => i !== original && !chosen.includes(i));
+  // Anything left from an earlier try is made again, but not what the person picked out.
   if (left.length) App.removeFiles(id, left.flatMap(i => [i.name, i.thumb]).join(','));
-  job = { ...t, ...marks.get(id), title: '', done: false, why: '', items: [original] };
-  let n = 0, src = null, ready = 0; const began = Date.now();
+  job = { ...t, ...marks.get(id), title: '', done: false, why: '', items: [...chosen, original] };
+  // One that was here already, not finished, stays.
+  const again = left.length > 0 || !!t.why; let n = 0, src = null, ready = 0; const began = Date.now();
   App.working(id); $('arrivals').replaceChildren(); $('stop').disabled = false; stop(false); progress(0.01, 'Opening your video'); showNow();
   if (front) show('work');
   try {
@@ -385,12 +391,12 @@ async function work(front) {
       judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
         const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best, tune: it.tune };
-        await write(id, item.name, it.blob); await write(id, item.thumb, it.thumb);
-        job.items.splice(-1, 0, item); writeMeta(job);
+        try { await write(id, item.name, it.blob); await write(id, item.thumb, it.thumb); } catch (e) { App.removeFiles(id, item.name + ',' + item.thumb); throw e; }
+        job.items.splice(-1 - chosen.length, 0, item); writeMeta(job);
         const c = cell(id, item); c.disabled = true; c.style.opacity = 1; $('arrivals').append(c); $('arrivals').scrollLeft = 1e6;
       },
     });
-    if (job.items.length < 2) throw new Error('nothing');
+    if (job.items.length < 2 + chosen.length) throw new Error('nothing');
     // For other versions of the highlights. Without it they still work, only slower.
     if (job.items.some(i => i.kind === 'highlight')) await write(id, MOMENTS, new Blob([r.moments])).catch(e => console.warn('moments', e));
     Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, calm: r.calm, hdr: r.hdr, done: true }); writeMeta(job);
@@ -406,7 +412,7 @@ async function work(front) {
     const t = job, m = e?.message || ''; job = null;
     const why = m === 'storage' ? 'Your phone is out of space.' : m === 'stopped' ? 'You stopped this one.' : m === 'nothing' ? 'Nothing could be made from that video.' : /^[A-Z].*\.$/.test(m) ? m : 'Something went wrong with that video.';
     // A video that's also in the gallery needn't stay here with nothing to show. A recording always stays, and so does anything named or a favourite.
-    if (t.items.length < 2 && !t.camera && !t.name && !t.star) App.remove(id);
+    if (t.items.length < 2 && !t.camera && !t.name && !t.star && !again) App.remove(id);
     else { t.why = why; put(t); }
     if (m !== 'stopped') { toast(why); App.ended(id, why); }
     if (screen === 'work' && !queue.length) show('home');
@@ -464,8 +470,9 @@ function openTake(t, at = 0) {
   show('take'); pick(null); open = { t, i: -1 };
   $('takeTitle').textContent = called(t); $('star').setAttribute('aria-pressed', !!t.star);
   $('film').replaceChildren(...t.items.map(it => filmCell(t, it)));
-  $('unfinished').hidden = t.done !== false; $('unfinished').querySelector('p').textContent = t.why || 'The app was closed before this take was done.';
+  $('unfinished').hidden = t.done !== false; $('unfinished').querySelector('p').textContent = t.why || CLOSED;
   if (t.part) $('unfinished').querySelector('p').textContent += ` It uses ${clock(t.part.from)} to ${clock(t.part.to)}.`;
+  $('finish').textContent = t.why === UNMADE ? 'Make it' : 'Try again';
   $('change').hidden = !!t.seconds && !canCut(t.seconds); $('change').textContent = t.part ? 'Change the part' : 'Choose a part';
   clearPager(); $('pager').append(...t.items.map(() => el('div', 'page')));
   $('pager').scrollLeft = at * $('pager').clientWidth; turn(at);
@@ -481,10 +488,16 @@ function turn(i) {
   for (const p of pages) { const v = p.querySelector('video'); if (v) p === pages[i] ? (v.currentTime = 0, play(v)) : v.pause(); }
 }
 const clearPager = () => { [...$('pager').children].forEach(empty); $('pager').replaceChildren(); };
-$('finish').onclick = () => { const { t } = open; show('home'); add(t); };
-$('change').onclick = () => { if (keeping || saving.has(open.t.id)) return toast('Still saving. Try again in a moment.'); if (job || extra || queue.length) return toast('You can trim it once nothing is being made'); add({ ...open.t, one: 'again' }); };
-let fills = 0;
+const STILL = 'Still saving. Try again in a moment.';
+$('finish').onclick = async () => {
+  const { t } = open; if (keeping || saving.has(t.id)) return toast(STILL);
+  if (t.items.some(i => i.kind !== 'original' && i.kind !== 'kept') && !await confirm('Make this again? The photos and clips here now are replaced. Anything you kept yourself stays.', 'Cancel', 'Make it again')) return;
+  if (open?.t !== t || keeping || saving.has(t.id)) return;
+  t.why ||= CLOSED; show('home'); add(t);
+};
+$('change').onclick = () => { if (keeping || saving.has(open.t.id)) return toast(STILL); if (job || extra || queue.length) return toast('You can trim it once nothing is being made'); add({ ...open.t, one: 'again' }); };
 function empty(p) { if (p.dataset.src) URL.revokeObjectURL(p.dataset.src); p.dataset.src = ''; p.dataset.on = ''; p.replaceChildren(); }
+let fills = 0;
 async function fill(p, t, it) {
   if (p.dataset.on) return; const mine = p.dataset.on = String(++fills), gone = () => p.dataset.on !== mine || !p.isConnected, shape = (w, h) => { if (w && h && !gone()) p.style.setProperty('--ar', w / h); };
   // Its small picture is there at once, in the right shape, until the real thing has loaded.
@@ -631,10 +644,15 @@ $('grab').onclick = async () => {
   const v = playing(), { t } = open, at = open.i; if (!v) return;
   v.pause(); $('grab').disabled = true; keeping = t.id;
   try {
-    const time = v.currentTime, got = await grab(await (await fetch(url(t.id, t.items[at].name))).blob(), time), base = `keep-${Date.now()}`;
-    await write(t.id, base + '.jpg', got.blob); await write(t.id, base + '-t.jpg', got.thumb);
-    t.items.splice(at, 0, { name: base + '.jpg', thumb: base + '-t.jpg', kind: 'kept', title: 'Your pick', type: 'photo' }); writeMeta(t);
-    if (open?.t === t) openTake(t, at); toast('Added to this take');
+    const time = v.currentTime, after = t.items[at].name, got = await grab(await (await fetch(url(t.id, after))).blob(), time), base = `keep-${Date.now()}`;
+    const item = { name: base + '.jpg', thumb: base + '-t.jpg', kind: 'kept', title: 'Your pick', type: 'photo' };
+    try {
+      await write(t.id, item.name, got.blob); await write(t.id, item.thumb, got.thumb);
+      const now = list().find(x => x.id === t.id), place = items => { const n = items.findIndex(i => i.name === after); return n < 0 ? items.length : n; };
+      now.items.splice(place(now.items), 0, item); writeMeta(now);
+      if (open?.t.id === t.id) slipIn(item, place(open.t.items), after);
+    } catch (e) { App.removeFiles(t.id, item.name + ',' + item.thumb); throw e; }
+    toast('Added to this take');
   } catch (e) { console.warn('grab', e); toast(e?.message === 'storage' ? 'Your phone is out of space.' : 'That frame couldn’t be kept.'); }
   $('grab').disabled = false; keeping = '';
 };
@@ -782,8 +800,8 @@ async function save(items) {
   if (saving.has(open.t.id)) return toast('Still saving to your gallery');
   const b = [$('save'), $('saveAll')], { t } = open; b.forEach(x => x.disabled = true); saving.add(t.id);
   const names = (await ask('save', t.id, items.map(i => i.name).join(','), String(t.taken || t.created))).split(','); b.forEach(x => x.disabled = false); saving.delete(t.id);
-  const done = items.filter(i => names.includes(i.name)), n = done.length; done.forEach(i => { i.saved = true; });
-  if (n) put(t);
+  const n = items.filter(i => names.includes(i.name)).length, now = n && current(t.id);
+  if (now) { for (const i of [...now.items, now.wide]) if (i && names.includes(i.name)) i.saved = true; put(now); }
   drawSaved();
   toast(n === items.length ? (n === 1 ? 'Saved to your gallery' : `Saved ${n} items to your gallery`) : n ? `Saved ${n} of ${items.length}. Your phone may be low on space.` : "Couldn't save. Your phone may be low on space.");
 }

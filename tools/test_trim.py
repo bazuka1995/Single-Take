@@ -42,6 +42,12 @@ with sync_playwright() as p:
         def ready(): pg.wait_for_function("!document.querySelector('#cutUse').disabled",timeout=20000); wait()
         screen=lambda: pg.evaluate("[...document.querySelectorAll('main')].filter(m=>!m.hidden).map(m=>m.id).join()");  busy=lambda: pg.evaluate('_busy()'); toast=lambda: pg.locator('#toast').inner_text() if pg.locator('#toast.on').count() else ''
         take=lambda i: json.loads(pg.evaluate('i=>F[i]',i)); tap=lambda s: (pg.locator(s).tap(),wait()); size=lambda: pg.locator('#cutLength b').inner_text(); near=lambda a,b,by=.15: abs(a-b)<by
+        def reached(to,by=.15,still=False):
+            """Whether the video gets to a moment, and stops there if asked. How soon depends on the computer."""
+            for _ in range(50):
+                if near(at(),to,by) and (not still or pg.evaluate("document.querySelector('#cutVideo').paused")): return True
+                pg.wait_for_timeout(100)
+            return False
         def touch(kind,x=None,y=None): cdp.send('Input.dispatchTouchEvent',{'type':'touch'+kind,'touchPoints':[{'x':x,'y':y}] if x is not None else []})
         def drag(s,to,grab=.5):
             """Drags a handle to a share of the strip, held anywhere on it."""
@@ -57,10 +63,10 @@ with sync_playwright() as p:
         check(t+' the handles are big enough and on the screen',pg.evaluate("[...document.querySelectorAll('#track input')].every(e=>{const r=e.getBoundingClientRect();return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth})"),True)
         check(t+' nothing overlaps or is cut off',pg.evaluate("(()=>{const r=['.stage','#cutRow','#range','#cutHint','footer'].map(s=>document.querySelector('#trim '+s).getBoundingClientRect());return r.every((q,i)=>q.height>10&&(!i||q.top>=r[i-1].bottom-1))&&r.at(-1).bottom<=innerHeight+1&&r[0].height>90})()"),True)
         check(t+' the strip has pictures',pg.evaluate("[...document.querySelectorAll('#frames canvas')].map(c=>c.getContext('2d').getImageData(20,60,1,1).data[3])"),[255]*8)
-        drag('#cutFrom',.3,.2); check(t+' the start moves with the finger, and shows',near(at(),START+.3*D),True); drag('#cutTo',.8,.9); check(t+' so does the end',[near(at(),START+.8*D-.05),size()],[True,f'{.5*D:.1f} s'])
+        drag('#cutFrom',.3,.2); check(t+' the start moves with the finger, and shows',reached(START+.3*D),True); drag('#cutTo',.8,.9); check(t+' so does the end',[reached(START+.8*D-.05),size()],[True,f'{.5*D:.1f} s'])
         if S: pg.screenshot(path=f'{S}/{w}-part.png')
         tap('#cutPlay'); wait(300); going=pg.evaluate("!document.querySelector('#cutVideo').paused"); label=pg.locator('#cutPlay').get_attribute('aria-label'); check(t+' it plays from the start of the part',[going,label,START+.3*D-.1<at()<START+.3*D+1.2],[True,'Pause',True])
-        pg.evaluate(f"document.querySelector('#cutVideo').currentTime={START+.8*D-.4}"); wait(1200); check(t+' and stops at its end',[pg.evaluate("document.querySelector('#cutVideo').paused"),near(at(),START+.8*D)],[True,True])
+        pg.evaluate(f"document.querySelector('#cutVideo').currentTime={START+.8*D-.4}"); check(t+' and stops at its end',reached(START+.8*D,still=True),True); wait(500); check(t+' and stays there',reached(START+.8*D,still=True),True)
         drag('#cutTo',0); check(t+' never shorter than a second',size(),'1.0 s'); drag('#cutTo',.8)
         tap('#cutUse'); part=take('a').get('part') or {}; check(t+' only that part is made, on the video’s own clock',[screen(),len(made()),near(made()[0]['from'],START+.3*D),near(made()[0]['to'],START+.8*D),part==made()[0],busy()],['work',1,True,True,True,True])
         video('b'); check(t+' while one is made, the next waits whole and it says so',[screen(),'All of it is used' in toast(),take('b').get('part')],['work',True,None])

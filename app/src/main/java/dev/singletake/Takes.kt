@@ -30,9 +30,6 @@ import java.util.concurrent.ConcurrentHashMap
 class Takes(private val context: Context) {
     private val root = File(context.filesDir, "takes").apply { mkdirs() }
 
-    /** Videos still being copied in. They have no take.json yet. */
-    private val copying = ConcurrentHashMap.newKeySet<String>()
-
     /** Only plain names, so a page can never reach outside its folder. */
     fun file(id: String, name: String): File {
         require(SAFE.matches(id) && SAFE.matches(name)) { "Bad name" }
@@ -57,7 +54,7 @@ class Takes(private val context: Context) {
 
     /** Copies a video in and returns its take.json. */
     fun add(input: InputStream, extension: String, camera: Boolean): JSONObject {
-        val id = "t" + System.currentTimeMillis()
+        val id = newId()
         copying.add(id)
         try {
             val file = file(id, "original.$extension")
@@ -176,6 +173,11 @@ class Takes(private val context: Context) {
 
     companion object {
         private const val META = "take.json"
+        /** Videos still being copied in. They have no take.json yet. Outlives the screen, which Android may recreate meanwhile. */
+        private val copying = ConcurrentHashMap.newKeySet<String>()
+        private var last = 0L
+        /** Never the same twice: videos shared together are copied in at the same moment. */
+        @Synchronized private fun newId(): String { last = maxOf(System.currentTimeMillis(), last + 1); return "t$last" }
         private const val ORIGINAL_THUMB = "original-t.jpg"
         private val SAFE = Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9]+)?")
         fun mimeOf(name: String) = when (name.substringAfterLast('.')) {

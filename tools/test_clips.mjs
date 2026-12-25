@@ -40,9 +40,14 @@ for (const long of [5, 6, 8, 10, 15, 20, 30, 60, 180]) for (const photos of [0, 
       is(`${name}, ${tune}, ${size}: nothing twice`, clips.every((c, i) => !i || c.a >= clips[i - 1].b - 1e-6)); is(`${name}, ${tune}, ${size}: inside the video`, clips.every(c => c.a >= start && c.b <= end + 1e-6));
       // Each cut falls on a beat of the music, to within what rounding to frames can add up to. The last moment may be cut off by the end of the video.
       const cut = parts.findIndex(p => Math.abs((p.b - p.a) / beat - Math.round((p.b - p.a) / beat)) > 0.01);
-      is(`${name}, ${tune}, ${size}: cut on the beat`, parts.slice(0, cut < 0 ? undefined : cut + 1).every(p => Math.abs(p.at / beat - Math.round(p.at / beat)) * beat < 0.1), parts.map(p => (p.at / beat).toFixed(2)).join(' '));
+      is(`${name}, ${tune}, ${size}: cut on the beat`, parts.slice(0, cut < 0 ? undefined : cut + 1).every(p => Math.abs(p.at / beat - Math.round(p.at / beat)) * beat < 0.02), parts.map(p => (p.at / beat).toFixed(2)).join(' '));
     }
   }
+}
+// A lens that's covered at first, in a video too short to choose from.
+for (const tune of Object.keys(TUNES)) {
+  const dark = Array.from({ length: 60 }, (_, i) => ({ t: (i + 0.5) / 6, action: i < 12 ? 0.05 : 0.6, move: { amount: 0.03, x: 0.3, y: 0.6 }, faces: [], objects: [] }));
+  const { parts } = E.cutPlan(dark, 10, 10, beatOf(tune), Array(3).fill(shot)); is(`${tune}: doesn't open on black`, parts.length > 1 && parts.every(p => p.shot || p.a > 1.5), JSON.stringify(parts.map(p => p.a)));
 }
 for (const text of ['', '{', '{}', 'null', '{"v":2,"frames":[[0,0,0]],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[[0,0,0]],"start":0,"end":9,"style":"waltz"}']) is('unusable notes give nothing: ' + text, E.readMoments(text) === null);
 is('no two tunes have the same beat', new Set(Object.keys(TUNES).map(beatOf)).size === Object.keys(TUNES).length); is('a take itself only gets the three it always had', [0, 0.03, 0.1].map(styleFor).join() === 'calm,bright,lively');

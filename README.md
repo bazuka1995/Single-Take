@@ -1,10 +1,12 @@
 # Single Take
-An app that mimics the output of Samsung Camera's single take mode. Give it one video and it makes a whole set of photos and clips. Everything runs on the phone.
+An app that mimics the output of Samsung Camera's single take mode. Give it one video and it makes a whole set of photos and clips. Everything runs on the phone, and the app has no internet access.
 
 **Install:** download [SingleTake.apk](https://github.com/bazuka1995/Single-Take/releases/latest/download/SingleTake.apk) on the phone and open it. Newer builds install over the top.
 
+From some time in 2027 Android will refuse apps, and updates, that come from outside the Play Store and aren't registered with Google. When it does, don't uninstall Single Take, as that deletes its takes. Switch on the "advanced flow" for installing apps in the phone's developer options instead: it takes a restart and a day's wait, once.
+
 ## Getting a video in
-- **Record** opens the phone's own camera. On phones that can film with two rear lenses at once, it opens a camera that uses the normal and the wide-angle lens together. Both videos go to the gallery. The switch above the shutter chooses one lens or both. The ring round the shutter has a piece for each second and fills up as you film.
+- **Record** opens the phone's own camera. On phones that can film with two rear lenses at once, it opens a camera that uses the normal and the wide-angle lens together. Both videos go to the gallery. The switch above the shutter chooses one lens or both. The ring round the shutter has a piece for each second and fills up as you film. At the top right, *4K 30* switches to *HD 60*, which gives the best slow motion, and the button beside it steadies the normal lens. *Fit* and *Fill* only change how the picture is shown, not what's recorded. While you film, messages and calls make no sound.
 - **Hold Record and swipe up** for the phone's own camera instead, or tap *Phone* inside.
 - **From the phone's home screen**: hold the app's icon and tap *Record*, or drag it out to keep it as a button of its own. It opens the same camera.
 - **Choose video** picks one you already have.
@@ -37,9 +39,12 @@ You can leave the app or lock the phone while it works: a notification shows how
 ## Gemini Nano
 On phones where AICore offers the ML Kit Prompt API (such as Pixel 9 and newer), Gemini Nano looks at the finalists, chooses the top pick, drops weak ones and names the take. Without it the app's own scoring decides. The top pick says when Nano chose it, or why it couldn't.
 
+## Looking through a take
+The buttons above the strip (*Photos*, *Looks*, *Clips*, *Kept*, *Original*) go to the first item of a kind. While you're selecting, they tick all of that kind. Turn the phone sideways to see a wide picture bigger. *Try again* on a take that isn't finished makes its photos and clips again, but keeps the frames and clips you picked yourself.
+
 ## How it's built
 - `app/src/main/java`: the Android side. Bringing videos in, saving, sharing, Gemini Nano.
 - `app/src/main/assets/www/engine.js`: finds the moments and makes the photos and clips. `app.js` is the screens.
-- [Human](https://github.com/vladmandic/human) (MIT) finds faces and expressions, and [NanoDet-Plus](https://github.com/RangiLyu/nanodet) (Apache 2.0) finds people, animals and things (`detect.js`). [Mediabunny](https://mediabunny.dev) (MPL 2.0) reads and writes video.
-- Every push to `main` builds the app, runs it on an emulator with a real video (`ci/try.sh`), and publishes a release if that works.
+- [Human](https://github.com/vladmandic/human) (MIT) finds faces and expressions, and [NanoDet-Plus](https://github.com/RangiLyu/nanodet) (Apache 2.0) finds people, animals and things (`detect.js`). [Mediabunny](https://mediabunny.dev) (MPL 2.0) reads and writes video. `app/src/main/assets/www/lib/NOTICE.txt` lists everything that comes from others.
+- Every push to `main` builds the app, tries its screens in Chrome (`tools`), runs it on an emulator with a real video (`ci/try.sh`), and publishes a release if that works.
 - `app/debug.keystore` is a shared debug key, kept here so every build can update the last. It isn't a secret and isn't fit for a Play Store release.

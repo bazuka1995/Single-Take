@@ -2,7 +2,8 @@
 const STYLES = {
   calm: { bpm: 90, root: 48, chords: [[0, 4, 7, 11], [9, 12, 16, 19], [5, 9, 12, 16], [7, 11, 14, 17]], drums: 0.35, pluck: 0.5 },
   bright: { bpm: 120, root: 50, chords: [[0, 4, 7, 12], [7, 11, 14, 19], [9, 12, 16, 21], [5, 9, 12, 17]], drums: 0.7, pluck: 0.8 },
-  lively: { bpm: 128, root: 45, chords: [[0, 3, 7, 12], [8, 12, 15, 20], [3, 7, 10, 15], [10, 14, 17, 22]], drums: 1, pluck: 0.7 },
+  // A beat is exactly 14 frames, or the cuts slip ahead of it.
+  lively: { bpm: 900 / 7, root: 45, chords: [[0, 3, 7, 12], [8, 12, 15, 20], [3, 7, 10, 15], [10, 14, 17, 22]], drums: 1, pluck: 0.7 },
   // Only for another version: short chords off the beat instead of long ones, and a hopping bass. A beat is exactly 18 frames.
   playful: { bpm: 100, root: 53, chords: [[0, 4, 7, 9], [9, 12, 16, 19], [2, 5, 9, 12], [7, 11, 14, 17]], drums: 0.6, pluck: 0.7, hop: true },
 };
@@ -29,7 +30,8 @@ export async function compose(style, length, rate = 48000) {
   for (let i = 0, x = 1; i < d.length; i++) { x = (x * 16807) % 2147483647; d[i] = x / 1073741823.5 - 1; }
   const hit = (t, dur, peak, from) => {
     if (t >= length) return;
-    const s = ctx.createBufferSource(), g = ctx.createGain(), h = ctx.createBiquadFilter(); s.buffer = noise; h.type = 'highpass'; h.frequency.value = from;
+    const s = ctx.createBufferSource(), g = ctx.createGain(), h = ctx.createBiquadFilter(); s.buffer = noise; g.gain.value = 0; // Or the sample before `t` plays at full volume: a loud click.
+    h.type = 'highpass'; h.frequency.value = from;
     g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(h).connect(g).connect(out); s.start(t); s.stop(t + dur);
   };
   for (let b = 0; b * beat < length; b++) {

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -163,6 +164,8 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(Bridge(), "App")
             webViewClient = Client()
             webChromeClient = object : WebChromeClient() {
+                /** Until a video shows, its plain tile, not Android's big grey play button. */
+                override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
                 override fun onConsoleMessage(m: ConsoleMessage): Boolean { Log.i("SingleTakeWeb", m.message()); return true }
             }
         }
@@ -182,7 +185,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) }; outState.putBoolean("filming", filming); outState.putString("wanted", wanted) }
 
-    override fun onStart() { super.onStart(); shown = true; send("shown", JSONObject()) }
+    override fun onStart() {
+        super.onStart(); shown = true; send("shown", JSONObject())
+        if (skipped && !filming) { skipped = false; offerRecordings() }
+    }
 
     /** Only here, as whatever a new intent closed (the camera, a question about permission) has given its result by now. */
     override fun onResume() {
@@ -242,7 +248,11 @@ class MainActivity : ComponentActivity() {
         if (uri.scheme != "content" || uri.authority == "$packageName.files") return problem("That video couldn't be opened.")
         val type = runCatching { contentResolver.getType(uri) }.getOrNull()
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.takeIf { it.matches(Regex("[a-z0-9]{2,4}")) } ?: "mp4"
-        bringIn(ext, one = one) { contentResolver.openInputStream(uri) ?: error("Nothing there") }
+        bringIn(ext, one = one) {
+            val file = contentResolver.openAssetFileDescriptor(uri, "r") ?: error("Nothing there")
+            if (file.length > MAX_BYTES) { file.close(); error("too long") }
+            file.createInputStream()
+        }
     }
 
     private fun problem(text: String) = send("problem", JSONObject().put("text", text))
@@ -250,7 +260,7 @@ class MainActivity : ComponentActivity() {
     /** [shiftUs] is how much later the wide video starts, for one made with two lenses. Null if that's not known. */
     private fun useRecording(file: File, shiftUs: Long? = null) = bringIn("mp4", file, shiftUs) { file.inputStream() }
 
-    private val missed = { name: String?, shiftUs: Long? -> if (name == null) problem(LensActivity.FAILED) else useRecording(File(recordings, name), shiftUs) }
+    private val missed = { name: String?, shiftUs: Long? -> filming = false; if (name == null) problem(LensActivity.FAILED) else useRecording(File(recordings, name), shiftUs) }
 
     /** Copies a video into a new take. A [recording] exists nowhere else, so it also goes to the gallery straight away. */
     private fun bringIn(ext: String, recording: File? = null, shiftUs: Long? = null, one: Boolean = false, open: () -> InputStream) {
@@ -279,8 +289,9 @@ class MainActivity : ComponentActivity() {
                 send("video", take.put("one", one)) // Only told to the page: take.json is written already.
             } catch (e: Exception) {
                 Log.w("SingleTake", "import", e)
+                if (recording != null) skipped = true
                 val full = generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
-                problem(if (e.message == "too long") "That video is too big. Trim it in your gallery app first." else if (full) "Your phone is out of space." else "That video couldn't be opened.")
+                problem(if (e.message == "too long") "That video is too big. Trim it in your gallery app first." else if (full) "Your phone is out of space." + (if (recording != null) " Your recording is kept: free some up and open the app again." else "") else "That video couldn't be opened.")
             } finally { added?.let(takes::ready); recording?.let { copying.remove(it.name) }; copies--; if (!isDestroyed) keepGoing() }
         }
     }
@@ -457,8 +468,9 @@ class MainActivity : ComponentActivity() {
                 val id = working; working = ""; handed = false
                 startPage()
                 filming = filming // The new page doesn't know.
+                if (!shown) send("hidden", JSONObject()) // Or it plays the video to nobody.
                 keepGoing()
-                if (id != "" && !shown) Work.ended(this@MainActivity, id, "That take was too much for your phone")
+                if (id != "" && !shown) Work.ended(this@MainActivity, id, "That was too much for your phone")
                 send("crashed", JSONObject().put("id", id))
                 if (filming) skipped = true else offerRecordings()
             }

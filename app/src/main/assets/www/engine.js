@@ -1,6 +1,5 @@
 // Turns one video into a set of photos and clips. Everything runs on the phone.
 import * as MB from './lib/mediabunny.min.mjs';
-import { Human } from './lib/human.esm.js';
 import * as finder from './detect.js';
 import { between } from './between.js';
 import { compose, styleFor, beatOf } from './music.js';
@@ -42,7 +41,7 @@ export const pauseMaking = on => {
 /** Waits out a pause. Fails if the take was stopped. */
 export const rest = async () => { if (gate) { const at = performance.now(); while (gate) await gate; spend('paused', at); } check(); };
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
-const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.height)), c = canvas(img.width * k, img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return toBlob(c, 0.82); };
+const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.height)), c = canvas(img.width * k, img.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'medium'; x.drawImage(img, 0, 0, c.width, c.height); return toBlob(c, 0.82); };
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
 const PETS = new Set(['cat', 'dog', 'bird', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe']);
 const LIVELY = new Set(['person', ...PETS]);
@@ -59,7 +58,7 @@ export async function open(blob, part = null) {
   if (!video) throw new Error('That file has no video in it.');
   if (!(await video.canDecode())) throw new Error("This phone can't decode that video's format.");
   const audio = await input.getPrimaryAudioTrack().catch(() => null);
-  let start = await video.getFirstTimestamp(), end = await video.computeDuration();
+  let start = Math.max(0, await video.getFirstTimestamp()), end = await video.computeDuration();
   if (part && Math.min(end, part.to) - Math.max(start, part.from) >= 0.8) { start = Math.max(start, part.from); end = Math.min(end, part.to); }
   const stats = await video.computePacketStats(120);
   return {
@@ -96,11 +95,14 @@ const sampleAt = async (sink, t) => { const at = performance.now(); try { return
 
 let human;
 async function startAI() {
+  // Only now, as reading 2 MB of it held up the home screen.
+  const { Human } = await import('./lib/human.esm.js');
   if (human) return human;
   const h = new Human({
     backend: 'webgl', modelBasePath: new URL('./models/', import.meta.url).href,
     cacheModels: false, cacheSensitivity: 0, warmup: 'none', debug: false, async: true,
-    filter: { enabled: true, equalization: false, flip: false },
+    // Its brightness was set by the first picture it ever saw, for good, so a video beginning in the dark cost the next ones their faces.
+    filter: { enabled: false, autoBrightness: false },
     face: {
       enabled: true, detector: { modelPath: 'blazeface.json', rotation: false, maxDetected: 6, minConfidence: 0.25, skipFrames: 0, skipTime: 0 },
       mesh: { enabled: true }, attention: { enabled: false }, iris: { enabled: false }, description: { enabled: false },
@@ -446,7 +448,7 @@ async function refine(src, f, step, keep = false) {
 // ---------- Photos ----------
 
 const LOOKS = {
-  mono: { css: 'grayscale(1) contrast(1.18) brightness(1.02)', vignette: 0.34 },
+  mono: { css: 'grayscale(1)', punch: 0.6, vignette: 0.34 },
   film: { css: 'saturate(0.86) contrast(1.06) sepia(0.14)', warm: 'rgba(255,170,90,.16)', fade: 'rgba(38,46,66,.22)', vignette: 0.22 },
   vivid: { css: 'saturate(1.28) contrast(1.08) brightness(1.02)', vignette: 0.12 },
 };
@@ -454,6 +456,8 @@ function paint(ctx, img, w, h, look, box) {
   const L = LOOKS[look], c = box || { x: 0, y: 0, w: img.width, h: img.height };
   if (L) ctx.filter = L.css;
   ctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, w, h);
+  // Contrast from itself, as the filter's own turned a black cat into a flat black shape.
+  if (L?.punch) { ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = L.punch; ctx.drawImage(img, c.x, c.y, c.w, c.h, 0, 0, w, h); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
   ctx.filter = 'none';
   if (!L) return;
   const wash = (fill, op) => { ctx.globalCompositeOperation = op; ctx.fillStyle = fill; ctx.fillRect(0, 0, w, h); ctx.globalCompositeOperation = 'source-over'; };
@@ -764,7 +768,9 @@ export function cutPlan(frames, duration, end, beat, shots, size = 'usual') {
   const [many, share, pics] = SIZES[size], fps = 30, len = Math.max(2, Math.round(share * clamp(duration / 6, 1, 1.8) / beat)) * beat, clips = [], parts = [];
   // A few seconds hardly hold more than three moments anyway, so then a short one has two.
   const wanted = size === 'short' && duration < 8 ? 2 : many;
-  while (clips.length < wanted) { const s = busiest(frames, len, clips); if (!s) break; clips.push({ a: s.a, b: Math.min(s.b, end) }); }
+  // Fewer moments rather than one that's black or a blur.
+  let top = 0;
+  while (clips.length < wanted) { const s = busiest(frames, len, clips); if (!s || s.s < 0.2 * top) break; top ||= s.s; clips.push({ a: s.a, b: Math.min(s.b, end) }); }
   const photos = shots.slice(0, pics); let nth = 0;
   for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { c.nth = nth++; parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
   // Times are rounded to whole frames so the sound stays with the picture.
@@ -968,7 +974,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
     job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest, most)), 'reverse');
     if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
   }
-  if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, A, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r); }, 'fast');
+  if (src.duration >= 5) job('Speeding things up', async () => { const r = await fastForward(src, A, longest); await clip('fast', `Fast forward ${Math.round(r.speed)}×`, r, shots[0] && { thumb: shots[0].thumb }); }, 'fast');
 
   const clips = 4; let done = 0;
   const weight = j => /shots|Crop|looks|collage|wide/i.test(j[0]) ? 1 : clips, total = jobs.reduce((n, j) => n + weight(j), 0);

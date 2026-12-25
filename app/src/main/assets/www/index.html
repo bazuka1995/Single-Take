@@ -52,7 +52,7 @@
   <div id="film" class="strip"></div>
   <footer><button id="share" class="soft">Share</button><button id="edit" class="soft">Edit</button><button id="save" class="soft">Save</button><button id="saveAll" class="main">Save all</button></footer>
 </main>
-<dialog id="ask"><p></p><div><button value="no" class="text"></button><button value="yes" class="main"></button></div></dialog>
+<dialog id="ask" role="alertdialog" aria-labelledby="askText"><p id="askText"></p><div><button value="no" class="text"></button><button value="yes" class="main"></button></div></dialog>
 <dialog id="naming" aria-labelledby="nameIt"><form method="dialog"><h2 id="nameIt">Name this take</h2><input id="newName" type="text" dir="auto" maxlength="60" enterkeyhint="done" autocapitalize="sentences" autocomplete="off" aria-labelledby="nameIt" aria-describedby="nameHint"><p id="nameHint" aria-live="polite"></p><div><button type="button" id="nameNo" class="text">Cancel</button><button class="main">Save</button></div></form></dialog>
 <dialog id="opts" aria-labelledby="optsName"><header><button class="icon" id="optsDone" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="optsName">Settings</h2></header>
   <section id="kinds"></section>
@@ -60,7 +60,7 @@
   <h3>Storage</h3><p>Recordings are kept here and in your gallery. This removes the app’s own copies of the ones it finds in your gallery. Those takes can’t make more clips after that.</p><button class="soft" id="free">Free up space</button><p id="freed" aria-live="polite"></p>
   <h3>If something goes wrong</h3><p>The report has technical details about filming and making takes, like frame rates. It has none of your photos, videos or titles.</p><button class="soft" id="report">Share test report</button></section></dialog>
 <dialog id="version" aria-labelledby="versionName"><h2 id="versionName">Another version</h2><h3 id="tuneName">Music</h3><div id="tunes" class="chips" role="radiogroup" aria-labelledby="tuneName"></div><h3 id="sizeName">Length</h3><div id="sizes" class="chips" role="radiogroup" aria-labelledby="sizeName"></div><p id="versionNote" aria-live="polite"></p><div><button class="text" id="versionNo">Cancel</button><button class="main" id="versionGo">Make it</button></div></dialog>
-<div id="toast" role="status"></div>
+<div id="toast" role="status" popover="manual"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

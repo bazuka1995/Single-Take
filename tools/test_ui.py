@@ -1,4 +1,4 @@
-# Walks through every screen with a stand-in for the Android side: python3 tools/test_ui.py video.mp4 outdir [light|dark]
+# Only takes pictures of every screen, to look at: it checks nothing. With a stand-in for the Android side: python3 tools/test_ui.py video.mp4 outdir [light|dark]
 import sys,os,mimetypes
 from playwright.sync_api import sync_playwright
 W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/assets/www'); vid=sys.argv[1]; S=sys.argv[2]; os.makedirs(S,exist_ok=True)

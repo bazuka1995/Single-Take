@@ -22,7 +22,7 @@ def save(n,u):
     if S: open(f'{S}/{n}.mp4','wb').write(base64.b64decode(u.split(',')[1]))
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROME','/usr/bin/google-chrome'),args=['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
-    pg=b.new_page(); pg.on('console',lambda m:print('  >',m.text[:200])); pg.set_default_timeout(900000)
+    pg=b.new_page(user_agent='Mozilla/5.0 (Linux; Android 17; Pixel) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36'); pg.on('console',lambda m:print('  >',m.text[:200])); pg.set_default_timeout(900000)
     def h(r):
         u=r.request.url.split('app.local/')[1].split('?')[0]
         if u=='': return r.fulfill(body='<html></html>',content_type='text/html')

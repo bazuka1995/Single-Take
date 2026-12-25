@@ -93,7 +93,7 @@ class Work : Service() {
             c.getSystemService(NotificationManager::class.java).notify(id, n) // Does nothing if notifications are off.
 
         private fun running(c: Context) = base(c, "working", "Making a take", NotificationManager.IMPORTANCE_LOW, null)
-            .setContentTitle("Making your take").setContentText(text).setProgress(100, percent.coerceAtLeast(0), percent < 0)
+            .setContentTitle(text).setProgress(100, percent.coerceAtLeast(0), percent < 0)
             .setOngoing(true).setOnlyAlertOnce(true).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).build()
 
         private fun base(c: Context, channel: String, name: String, importance: Int, open: String?): NotificationCompat.Builder {

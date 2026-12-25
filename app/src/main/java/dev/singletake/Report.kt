@@ -58,7 +58,7 @@ object Report {
         if (Build.VERSION.SDK_INT >= 30) runCatching {
             val time = SimpleDateFormat("d MMM HH:mm:ss", Locale.UK)
             c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(c.packageName, 0, 6)
-                .forEach { appendLine("App ended ${time.format(Date(it.timestamp))}: reason ${it.reason}, status ${it.status}") }
+                .forEach { appendLine("App ended ${time.format(Date(it.timestamp))}: reason ${it.reason}, status ${it.status}${it.description?.let { d -> ", " + d.take(200) }.orEmpty()}") }
         }
         appendLine()
         append(runCatching { file?.readText() }.getOrNull()?.takeLast(12_000)?.let { if (it.length == 12_000) it.substringAfter('\n') else it }.orEmpty().ifEmpty { "Nothing noted yet." })

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Google's Gemini Nano library brings this along to report how it's used. Everything here stays on the phone, so the app can't go online. Only together with the service below. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <!-- To carry on making a take while the person is elsewhere, and say when it's ready. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
@@ -52,6 +54,7 @@
             android:exported="false"
             android:stopWithTask="true"
             android:foregroundServiceType="mediaProcessing|dataSync" />
+        <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

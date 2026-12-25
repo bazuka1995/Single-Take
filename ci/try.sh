@@ -95,7 +95,7 @@ SAVED=$(gallery)
 echo "Saved to gallery: $SAVED"
 CLIPS=$(adb shell content query --uri content://media/external/video/media --projection _display_name:is_pending | grep SingleTake_ | grep -c is_pending=0)
 echo "Clips the gallery lists: $CLIPS"; [ "$CLIPS" -ge 4 ] || { echo "Missing: clips in the gallery"; exit 1; }
-tap "Share"; sleep 5; shot 5-share; adb shell input keyevent BACK
+tap "Share"; sleep 5; shot 5-share; echo "On top after Share: $(adb shell dumpsys activity activities | grep -m1 -i "topResumedActivity" | tr -d "\r")"; adb shell input keyevent BACK
 adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime chromium cr_MediaCodecBridge > tryout/log.txt
 echo "$T" > tryout/take.json
 ID=$(echo "$T" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
@@ -141,12 +141,12 @@ for f in $(cd tryout/dcim; ls -t SingleTake_*_wide.mp4 | head -1); do
     ffmpeg -v error -i "tryout/dcim/$g" -fps_mode passthrough -f null - || { echo "Missing: a whole $g"; exit 1; }
   done
 done
-# Leaving part way must keep both recordings too: by going back, then by opening the app from outside.
-for how in back icon; do
+# Leaving part way must keep both recordings too: by going back, by opening the app from outside, and by going home and staying there.
+for how in back icon home; do
   BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
   tap Record || { echo "Missing: the record button ($how)"; exit 1; }
   sleep 4
-  if [ $how = back ]; then adb shell input keyevent BACK; else adb shell am start -n $P/.MainActivity >/dev/null; fi
+  if [ $how = back ]; then adb shell input keyevent BACK; elif [ $how = home ]; then adb shell input keyevent HOME; else adb shell am start -n $P/.MainActivity >/dev/null; fi
   sleep 10; shot 8-$how
   both || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
 done
