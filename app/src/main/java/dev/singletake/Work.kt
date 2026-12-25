@@ -8,10 +8,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import java.io.File
 
 /**
  * Keeps the app running while a take is being made and the person is elsewhere, with a notification that shows how far it
@@ -85,9 +89,27 @@ class Work : Service() {
             show(c, RUNNING, running(c))
         }
 
-        /** Says how a take ended, for someone who has left the app. Tapping it opens that take. */
-        fun ended(c: Context, id: String, title: String) = show(c, READY, base(c, "ready", "Finished takes", NotificationManager.IMPORTANCE_DEFAULT, id)
-            .setContentTitle(title).setAutoCancel(true).build())
+        /** Says how a take ended, for someone who has left the app. Tapping it opens that take. [thumb] is the small picture of what's ready. */
+        fun ended(c: Context, id: String, title: String, thumb: File? = null) {
+            fun words() = base(c, "ready", "Finished takes", NotificationManager.IMPORTANCE_DEFAULT, id).setContentTitle(title).setAutoCancel(true)
+            val note = words()
+            thumb?.let { BitmapFactory.decodeFile(it.path) }?.let {
+                note.setLargeIcon(it).setStyle(NotificationCompat.BigPictureStyle().bigPicture(whole(it)).bigLargeIcon(null as Bitmap?))
+                    // On a locked phone that hides what's private, there are only the words.
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(words().build())
+            }
+            show(c, READY, note.build())
+        }
+
+        /** The app is on screen, so what it said there is old news, and the picture may be of a take that's deleted next. */
+        fun seen(c: Context) = c.getSystemService(NotificationManager::class.java).cancel(READY)
+
+        /** An upright picture with room beside it, or Android would only show its middle, without heads. */
+        private fun whole(b: Bitmap): Bitmap {
+            if (b.width >= b.height) return b
+            val w = b.height * 3 / 2
+            return Bitmap.createBitmap(w, b.height, Bitmap.Config.ARGB_8888).also { Canvas(it).drawBitmap(b, (w - b.width) / 2f, 0f, null) }
+        }
 
         private fun show(c: Context, id: Int, n: Notification) =
             c.getSystemService(NotificationManager::class.java).notify(id, n) // Does nothing if notifications are off.

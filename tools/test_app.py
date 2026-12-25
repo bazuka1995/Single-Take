@@ -10,14 +10,14 @@ const M=HTMLMediaElement.prototype;M.play=function(){this._on=true;return Promis
 window.blobs=0;const make=URL.createObjectURL,drop=URL.revokeObjectURL;URL.createObjectURL=b=>{blobs++;return make.call(URL,b)};URL.revokeObjectURL=u=>{blobs--;drop.call(URL,u)};
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.endsWith('/take.json')).map(k=>JSON.parse(F[k]))),ready(){window._ready=1},remove(id){L.push('remove '+id);for(const k of Object.keys(F))if(k.startsWith(id+'/'))delete F[k]},
 buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,setLength(n){L.push('length '+n)},shareReport(){L.push('report')},recording(f,use){L.push('recording '+f+' '+use)},pick(){},
-nanoStatus(c){say(c,window._nano||'none')},nanoWarm(){},nanoAsk(c){L.push('nano');say(c,'BEST: 2\\nBAD: none\\nTITLE: A cat')},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(){},ended(){},
+nanoStatus(c){say(c,window._nano||'none')},nanoWarm(){},nanoAsk(c){L.push('nano');say(c,'BEST: 2\\nBAD: none\\nTITLE: A cat')},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(){},ended(...a){window._ended=a},
 share(id,n){L.push('share '+n)},edit(id,n){L.push('edit '+n)},save(c,id,n){L.push('save '+n);window._save=(got=n)=>say(c,got)},write(id,n,b,a){if(window._full||!F[id+'/take.json'])return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);return true},
 writeMeta(id,j){if(window._full||!F[id+'/take.json'])return false;F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])},inGallery(c){say(c,{})},
 gone(c,id,n){L.push('gone '+n);const v=window._cant?null:n.split(',').filter(x=>(window._gone||[]).includes(x));window._hold?window._look=()=>say(c,v):say(c,v)}};
 window.take=(id,{kinds=['best','best','original'],saved=[],...rest}={})=>{const items=kinds.map((kind,n)=>{const v=['original','highlight','slow'].includes(kind),name=kind==='original'?'original.mp4':`0${n+1}-${kind}.${v?'mp4':'jpg'}`;F[id+'/'+name]='x';F[id+'/'+name+'-t.jpg']='x';
 return {name,thumb:name+'-t.jpg',kind,title:kind+' '+(n+1),type:v?'video':'photo',...(n===0&&kind==='best'&&{best:true}),...(saved.includes(kind)&&{saved:true})}});F[id+'/take.json']=JSON.stringify({id,created:1,taken:1,done:true,camera:true,title:'Take '+id,items,...rest})};"""
 ENGINE="""export * from './real.js';let no=null;export const stop=(on=true)=>{if(on)no?.(new Error('stopped'))};export const timings=()=>'';export const grab=()=>new Promise(ok=>{window._kept=()=>ok({blob:new Blob(['frame']),thumb:new Blob(['small'])})});
-export const makeTake=(b,o)=>new Promise((ok,n)=>{no=n;window._o=o;window._no=m=>n(new Error(m));window._item=(kind='best')=>o.emit({kind,title:kind,type:'photo',blob:new Blob(['new']),thumb:new Blob(['t'])});window._done=()=>ok({title:'Made',judged:false,calm:false,hdr:false,failed:[],moments:'{}',duration:9,width:9,height:9,fps:30,quiet:''})});
+export const makeTake=(b,o)=>new Promise((ok,n)=>{no=n;window._o=o;window._no=m=>n(new Error(m));window._item=(kind='best',more={})=>o.emit({kind,title:kind,type:'photo',...more,blob:new Blob(['new']),thumb:new Blob(['t'])});window._done=()=>ok({title:'Made',judged:false,calm:false,hdr:false,failed:[],moments:'{}',duration:9,width:9,height:9,fps:30,quiet:''})});
 export const makeClip=(b,o)=>new Promise((ok,n)=>{no=n;window._clip=()=>ok({blob:new Blob(['clip']),thumb:new Blob(['t']),seconds:1})});"""
 bad=0
 def check(name,got,want):
@@ -109,6 +109,12 @@ with sync_playwright() as p:
     start(ALL+";take('b',{saved:['best','original']});_gone=['01-best.jpg']",0); tap('#saveAll'); js("fromApp('open',{id:'b'})"); wait(); 
     if asks(): yes()
     check('and never saves from another take',saves(),[])
+
+    # What's told to someone who has left the app, with its picture. Android refuses a call with a word too few.
+    start(''); arrive(NEW%'true'); js("_item('best',{at:2.5})"); wait(); js("_item('best',{best:true,at:4})"); wait(); js("_item('filter')"); wait(); js("_done()"); wait(400); top=[i for i in meta('new')['items'] if i.get('best')][0]
+    check('a finished take is told with its top pick',js('_ended'),['new','Your take is ready',top['thumb']]); check('photos remember their moment in the video',[i.get('at') for i in meta('new')['items']],[2.5,4,None,None])
+    start(''); arrive(NEW%'true'); js("_no('nothing')"); wait(400); check('one that failed has no picture',js('_ended'),['new','Nothing could be made from that video.',''])
+    start(at=2); js("document.querySelector('.page:last-child video').currentTime=1"); tap('#grab'); js('_kept()'); wait(400); check('so does a frame that’s kept',type([i for i in meta()['items'] if i['kind']=='kept'][0].get('at')) in (int,float),True)
 
     # What a question before deleting says about the gallery, which is asked first.
     MIX="take('a',{kinds:['best','crop','highlight','original'],saved:['crop','original']})"; q=lambda s,do: (start(s,0),do(),said())[2]; bin_=lambda: tap('#bin'); T='Delete “Take a”? '

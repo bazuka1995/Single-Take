@@ -89,8 +89,10 @@ for i in $(seq 1 110); do
 done
 echo "Finished off screen after about $((i * 10)) s: $(echo "$T" | grep -c '"done":true')"
 sleep 4; adb shell dumpsys notification --noredact | grep -q 'Your take is ready' || { echo "Missing: the notification that it's ready"; exit 1; }
+adb shell dumpsys notification --noredact | grep -qE 'android.picture(Icon)?=[A-Z]' || { echo "Missing: the photo in it"; exit 1; }
 adb shell dumpsys activity services $P | grep -q 'isForeground=true' && { echo "Missing: the end of the background service"; exit 1; }
-adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell am start -W -n $P/.MainActivity; sleep 5; shot 3-take
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell cmd statusbar expand-notifications; sleep 3; shot 2c-ready; adb shell cmd statusbar collapse; sleep 1
+adb shell am start -W -n $P/.MainActivity; sleep 5; shot 3-take
 tap "Save all"; sleep 12; shot 4-saved
 SAVED=$(gallery)
 echo "Saved to gallery: $SAVED"

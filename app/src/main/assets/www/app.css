@@ -52,7 +52,9 @@ footer{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px calc(16px + var(--b
 .page{flex:none;width:100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;padding:0 12px;display:flex;align-items:center;justify-content:center}
 .page{container-type:size;position:relative}.page img,.page video{width:min(100cqw,100cqh*var(--ar));aspect-ratio:var(--ar);max-width:100%;max-height:100%;border-radius:20px;object-fit:contain}
 /* Always as high as the most it holds, or the picture would jump while it's swiped. */
-#about{flex:none;min-height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#about{flex:none;min-height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+/* On one line with the name, or the picture would have to give way for it. */
+#about:has(#others:not([hidden])){flex-flow:row wrap;align-content:center}#about:has(#others:not([hidden])) #by{order:1;width:100%}
 #label{font-weight:500;padding:0 16px}#label.said{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 /* The original's own row: play, where it is, and a frame back or on. */
 .page:has(.scrub){flex-direction:column;gap:10px;padding-bottom:6px}.page:has(.scrub)>:is(img,video){width:min(100cqw,(100cqh - 64px)*var(--ar));max-height:calc(100cqh - 64px)}
@@ -109,7 +111,7 @@ header h2{overflow:visible;min-width:0}#title{display:flex;align-items:center;ga
 #unfinished{flex-wrap:wrap;gap:8px 12px}#unfinished div{flex:1 1 max(200px,min(100%,(560px - 100%)*999))}#unfinished .text{background:none;color:var(--main);padding:0 8px;height:48px}#unfinished button{height:48px;margin-left:auto}#unfinished .text+button{margin-left:0}
 @media (orientation:landscape) and (max-height:520px){#trim{display:grid;grid-template:auto auto auto 1fr auto/minmax(0,1fr) minmax(320px,46%)}#trim>*{grid-column:2;min-width:0}#trim .stage{grid-area:1/1/-1/2;padding:8px 0 calc(8px + var(--b)) 12px}#cutRow{padding:0 16px;min-height:48px}
  #home{display:grid;grid-template:auto auto auto minmax(0,1fr)/minmax(0,1fr) 232px}#home>*{grid-column:1;min-width:0}#home>header{grid-column:1/-1}#home #empty,#home #takes{grid-row:4}#takes{padding-bottom:calc(16px + var(--b))}#home footer{grid-area:2/2/-1/3;align-self:end;flex-direction:column;flex-wrap:nowrap}#home footer button{flex:none;width:100%}#home footer::before{display:none}}
-#acts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:4px;flex:none}#clips{display:flex;gap:4px}#clips button,#again,#grab{height:48px;border:solid transparent;border-width:4px 0;background-clip:padding-box}#clips button,#grab{padding:0 13px;font-size:14px}#clips button{background-color:var(--soft);color:var(--onsoft)}
+#acts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;column-gap:4px;flex:none}#clips{display:flex;gap:4px}#clips button,#again,#grab,#others{height:48px;border:solid transparent;border-width:4px 0;background-clip:padding-box}#clips button,#grab,#others{padding:0 13px;font-size:14px}#clips button{background-color:var(--soft);color:var(--onsoft)}
 #making{display:flex;flex-wrap:wrap;align-items:center;width:min(100%,420px);padding:0 24px}#making p{flex:1;font-size:15px}#halt{height:48px;padding:0 12px;margin-right:-12px}#making .bar{display:block;width:100%;margin:0}
 #version{max-height:calc(100% - var(--t) - var(--b) - 32px);overflow-y:auto}#version h3{font-size:16px;font-weight:500;margin-top:18px}#version p{color:var(--dim);font-size:14px;margin-top:14px;min-height:3em}#version .chips{justify-content:flex-start;margin-top:10px}
 .chips button{flex:1 0 28%;height:48px;padding:0 6px;border-radius:24px;background:var(--tile)}.chips button[aria-checked=true]{background:var(--main);color:var(--on)}.chips small{display:block;font-size:12px;font-weight:400;margin-top:4px}

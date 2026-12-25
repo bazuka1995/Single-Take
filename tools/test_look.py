@@ -79,6 +79,14 @@ with sync_playwright() as p:
     pg.locator('.reel input').evaluate("i=>{i.value=8;i.dispatchEvent(new Event('input'))}"); wait(300); check('the slider works for a keyboard and TalkBack',[abs(now()-8)<=.1,pg.locator('.reel input').get_attribute('aria-valuetext')],[True,'8.0 seconds'])
     js("goBack();fromApp('open',{id:'a1'})"); wait(); see(4); wait(500); check('a take opened again starts its original at the start',now()<3,True)
 
+    # Other frames: from a photo to where it's from in the original. The picture there is a different grey each half second, new at 6.0.
+    AT="take('a1');F.a1.items[1].at=6"; more=lambda: pg.locator('#others').is_visible(); high=lambda: js("document.querySelector('#pager').clientHeight"); grey=lambda: js(f"(()=>{{const c=document.createElement('canvas'),x=c.getContext('2d');x.drawImage({v},0,0);return x.getImageData(9,9,1,1).data[0]}})()")
+    start(AT); a=(more(),high()); see(1); b_=(more(),high()); see(3); check('only a photo whose moment is known offers its other frames',[a[0],b_[0],more()],[False,True,False]); check('and the picture keeps its size',a[1]==b_[1]==high(),True)
+    see(1); shot('others'); tap('#others'); until(f"{v}?.currentTime>5&&!{v}.seeking"); wait(500); check('it opens the original there, standing still',[at(),round(js(v+'.currentTime'),2),still()],[4,6.0,True]); check('on that very frame, not the one before',abs(grey()-144)<=4,True); shot('others-there')
+    tap('#prev'); wait(300); check('one step back is the frame before',abs(grey()-132)<=4,True); see(1); see(4); check('coming back it stands where it was left',round(js(v+'.currentTime'),1),6.0); drag(100,0,r['x']+20,r['y']+24); see(1); tap('#others'); wait(700); check('and the button goes to the photo’s moment again',round(js(v+'.currentTime'),2),6.0)
+    pg.set_viewport_size({'width':882,'height':832}); start(AT,1); shot('others-unfolded'); check('unfolded too',more(),True); pg.set_viewport_size({'width':892,'height':412}); start(AT,1); shot('others-sideways'); check('and turned sideways',more(),True); pg.set_viewport_size({'width':412,'height':892})
+    start("take('a1');F.a1.items[1].at=6;F.a1.items.pop()",1); check('not without the original',more(),False); start("take('a1');F.a1.items[1].at=0",1); check('a photo of the very first frame has them too',more(),True)
+
     # Unfolded, an upright take has its picture beside the rest. A wide one, and the folded screen, have it above.
     pg.set_viewport_size({'width':882,'height':832})
     for wide in (False,True):

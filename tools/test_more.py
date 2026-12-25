@@ -7,7 +7,7 @@ if S: os.makedirs(S,exist_ok=True)
 MOCK="""window.F={};window.L=[];window.ends=[];const say=(c,v)=>setTimeout(()=>fromApp('reply',{call:c,value:v}));
 const real=window.fetch;window.fetch=async u=>{if(!String(u).startsWith('takes/'))return real(u);const f=F[String(u).slice(6)];return f===undefined?new Response('',{status:404}):window._slow&&/original/.test(u)?new Promise(()=>{}):new Response(f)};
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.endsWith('/take.json')).map(k=>JSON.parse(F[k]))),ready(){window._ready=1},remove(id){L.push('remove '+id);for(const k of Object.keys(F))if(k.startsWith(id+'/'))delete F[k]},buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,
-nanoStatus(c){say(c,'none')},nanoWarm(){},pick(){},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(t){window._note=t},shareReport(){},ended(id,t){window._ended=[id,t]},
+nanoStatus(c){say(c,'none')},nanoWarm(){},pick(){},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(t){window._note=t},shareReport(){},ended(id,t,p){window._ended=[id,t,p]},
 save(c,id,n){window._save=()=>say(c,n)},write(id,n,b,a){if(window._full||!F[id+'/take.json'])return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);return true},
 writeMeta(id,j){if(window._fullList||!F[id+'/take.json'])return false;L.push('list '+id);F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])},
 gone(c){say(c,[])},inGallery(c,id,n){const r={};for(const x of n.split(','))if(F[id+'/'+x])r[x]=3e8;say(c,r)}};
@@ -60,7 +60,7 @@ with sync_playwright() as p:
     if S: pg.screenshot(path=f'{S}/home.png')
     tap('#now'); check('which opens the take where it was asked from',[seen('#making'),text('#label')],[True,'Original video']); js('goBack()')
     js("(()=>{const t=JSON.parse(F['a/take.json']);t.title='New name';t.items.splice(1,1);F['a/take.json']=JSON.stringify(t)})()"); js('_ok()'); wait(400)
-    check('it’s added to the take as it is by then',[meta('a')['title'],kinds('a'),seen('#now'),js('_ended')],['New name',['best','best','highlight','kept','original'],False,['a','Your slow motion is ready']])
+    check('it’s added to the take as it is by then',[meta('a')['title'],kinds('a'),seen('#now'),js('_ended.slice(0,2)')],['New name',['best','best','highlight','kept','original'],False,['a','Your slow motion is ready']]); check('and the notification shows it',js('_ended[2]'),meta('a')['items'][3]['thumb'])
     look=lambda i: (js(f"fromApp('open',{{id:'{i}'}})"),wait(500),text('#label'))[2]; check('another take opens as always, the one with the new clip opens on that',[look('b'),look('a')],['Top pick','Your slow motion']); js('goBack()'); check('but only the first time',look('a'),'Top pick')
     start("take('a');take('b')"); stand(1); tap('#slowHere'); js('goBack()'); pg.locator('#gear').tap(); tap('#free'); check('freeing up space leaves its take alone',text('#ask p').startswith('Free up 300 MB from one take?'),True)
     start("take('a');take('b')"); stand(1); tap('#slowHere'); tap('#bin'); tap('#ask [value=yes]'); check('deleting the take ends it',[meta('a'),files('a'),seen('#now'),js('L.at(-1)'),pg.locator('.take').count()],[None,0,False,'working ',1])

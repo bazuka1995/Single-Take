@@ -18,7 +18,7 @@ Not tested anywhere, so suspect these first:
 - Gemini Nano without Google's usage reports (`TransportBackendDiscovery` in the manifest). If a top pick no longer says it was chosen by Nano, suspect this first
 - leaving the camera with the power button, and whether messages really stay silent while filming
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
-- the volume buttons, *+5 s*, the ticks in the hand, two fingers on a 4K photo, and how fast the original's row of frames fills on a phone
+- the picture in the notification, the volume buttons, *+5 s*, the ticks in the hand, two fingers on a 4K photo, and how fast the original's row of frames fills on a phone
 - trimming, extra clips and other Highlights versions on a phone, how the new Playful tune sounds, and the app icon's Record shortcut from a real launcher
 - the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
 - the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
@@ -161,6 +161,8 @@ Not tested anywhere, so suspect these first:
 - **Saved doesn't mean still there**: the person may have deleted the gallery's copy. `Takes.gone` looks by name in every folder, so an edited or moved copy counts; it's for offering to save again (`askAgain`) and
   for what a question before deleting says (`nowSaved`). `Takes.inGallery` stays the strict one, for removing. The buttons still go by `saved`. A second copy leaves out the recordings, as they're big.
 - **The original has its own controls** (`bar` in `app.js`), as the browser's darkened the picture a moment is chosen from. Its frames (`reel` in `trim.js`) are only read when it's shown and nothing is being made. `open.at` is where it was left.
+- **`at` of a photo in `take.json`** is its moment on the original's own clock, for *Other frames*. Best shots and kept frames have it, not those from before v0.1.45. The button is on one line with the name, so the picture doesn't change size.
+- **The picture in the notification is the thumbnail**, whole: Android shows only the middle of an upright one, hence `whole` in `Work.kt`. On a locked phone that hides private things there are only words. Opening the app takes the notification away.
 - **A closer look at a photo is a transform** on the picture that's already there (`closer`), so it takes no more memory. Anything that shows another item, take or size must put it back, or swiping stays off. `tools/test_look.py` covers it.
 - **Upright takes unfolded have the picture beside the rest** (`tall`), as people mostly film upright and it filled a third of the screen. It goes by the best shot, not the item in view, or the screen would jump while swiping.
 - ***+5 s* never goes past 60 s** (`canLonger`): that's the most that was looked at for heat and memory. The person asked for 5 rather than 15. The space is checked again for the whole length.

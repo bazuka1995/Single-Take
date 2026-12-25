@@ -395,7 +395,7 @@ async function work(front) {
       wide: t.wide && { shift: t.wide.shift, get: async () => (await fetch(url(id, t.wide.name))).blob() },
       judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
-        const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best, tune: it.tune };
+        const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best, tune: it.tune, at: it.at };
         try { await write(id, item.name, it.blob); await write(id, item.thumb, it.thumb); } catch (e) { App.removeFiles(id, item.name + ',' + item.thumb); throw e; }
         job.items.splice(-1 - chosen.length, 0, item); writeMeta(job);
         const c = cell(id, item); c.onclick = () => it.type === 'photo' ? peek(c, url(id, item.name)) : toast('You can play clips once the take is ready'); $('arrivals').append(c); $('arrivals').scrollLeft = 1e6;
@@ -409,7 +409,7 @@ async function work(front) {
     // On a line of its own, as the report cuts long ones short.
     note(() => `seconds: getting ready ${(ready / 1000).toFixed(1)}, ${timings()}`);
     const done = job; job = null;
-    App.ended(id, 'Your take is ready');
+    App.ended(id, 'Your take is ready', (done.items.find(i => i.best) || done.items[0]).thumb);
     if (r.failed.length) toast("Some items couldn't be made on this phone");
     if (screen === 'work' && !queue.length) openTake(done); else if (!r.failed.length) toast('Your take is ready');
   } catch (e) {
@@ -419,7 +419,7 @@ async function work(front) {
     // A video that's also in the gallery needn't stay here with nothing to show. A recording always stays, and so does anything named or a favourite.
     const goes = t.items.length < 2 && !t.camera && !t.name && !t.star && !again;
     if (goes) App.remove(id); else { t.why = why; put(t); }
-    if (m !== 'stopped') { toast(goes ? why : `${why} Your video is still here.`); App.ended(id, why); }
+    if (m !== 'stopped') { toast(goes ? why : `${why} Your video is still here.`); App.ended(id, why, ''); }
     if (screen === 'work' && !queue.length) show('home');
   }
   // With another one waiting, it goes straight on: Android won't let the work start again from the background.
@@ -745,13 +745,15 @@ $('free').onclick = async () => { if (freeing) return; freeing = true; try { awa
 const step = by => { const v = playing(); if (v) { v.pause(); v.currentTime = Math.max(0, v.currentTime + by / 30); } };
 $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 /** The take a frame is being added to. */
+/** To where a photo is from in the original, to look for a better one just before or after. A hair later than the frame's own time, or the browser may show the one before. */
+$('others').onclick = () => { const { t, i } = open; open.at = { time: t.items[i].at + 0.001, stood: true }; goTo(t.items.indexOf(originalOf(t))); };
 let keeping = '';
 $('grab').onclick = async () => {
   const v = playing(), { t } = open, at = open.i; if (!v) return;
   v.pause(); $('grab').disabled = true; keeping = t.id;
   try {
     const time = v.currentTime, after = t.items[at].name, got = await grab(await (await fetch(url(t.id, after))).blob(), time), base = `keep-${Date.now()}`;
-    const item = { name: base + '.jpg', thumb: base + '-t.jpg', kind: 'kept', title: 'Your pick', type: 'photo' };
+    const item = { name: base + '.jpg', thumb: base + '-t.jpg', kind: 'kept', title: 'Your pick', type: 'photo', at: time };
     try {
       await write(t.id, item.name, got.blob); await write(t.id, item.thumb, got.thumb);
       const now = list().find(x => x.id === t.id), place = items => { const n = items.findIndex(i => i.name === after); return n < 0 ? items.length : n; };
@@ -776,7 +778,7 @@ const read = async (id, name) => { const r = await fetch(url(id, name)); if (!r.
 function offer() {
   if (!open) return;
   const { t, i } = open, it = t.items[i], mine = extra?.id === t.id, can = t.done !== false && !mine && !!originalOf(t);
-  $('clips').hidden = !can || it?.kind !== 'original'; $('again').hidden = !can || it?.kind !== 'highlight';
+  $('clips').hidden = !can || it?.kind !== 'original'; $('again').hidden = !can || it?.kind !== 'highlight'; $('others').hidden = mine || it?.at == null || !originalOf(t);
   $('making').hidden = !mine; if (!mine) return;
   $('makingText').textContent = extra.stopped ? 'Stopping' : extra.on ? extra.doing : `${extra.doing}, after the take being made`; $('halt').disabled = !!extra.stopped;
   $('making').querySelector('.bar').hidden = !extra.on;
@@ -815,7 +817,7 @@ async function makeExtra() {
       wide: version && t.wide && !off.has('wide') && { shift: t.wide.shift, get: async () => (await read(t.id, t.wide.name)).blob() },
       progress: (p, text = x.doing) => { progress(p, text); if (extra === x && !x.stopped) $('makingText').textContent = text; },
     });
-    await addExtra(x, r); done = r;
+    const item = await addExtra(x, r); done = { ...r, item };
     note(() => `extra ${x.kind}${version ? ` ${x.tune || 'no music'} ${r.size}` : ''} made in ${Math.round((Date.now() - began) / 1000)} s: ${timings()}`);
   } catch (e) {
     const m = e?.message || '';
@@ -825,7 +827,7 @@ async function makeExtra() {
     }
   }
   extra = null; if (!queue.length) App.working('');
-  if (why || done) { const text = why || `Your ${x.name} ${x.kind === 'highlight' ? 'are' : 'is'} ready`; App.ended(x.id, text); toast(done?.note ? `${text}. ${done.note}.` : text); }
+  if (why || done) { const text = why || `Your ${x.name} ${x.kind === 'highlight' ? 'are' : 'is'} ready`; App.ended(x.id, text, done?.item.thumb || ''); toast(done?.note ? `${text}. ${done.note}.` : text); }
   showNow(); offer(); if (screen === 'home') drawHome();
   work(screen === 'work'); askLater();
 }
@@ -842,6 +844,7 @@ async function addExtra(x, r) {
     const place = items => { const n = items.findIndex(i => i.name === x.after), o = items.findIndex(i => i.kind === 'original'); return n >= 0 ? version ? n + 1 : n : o >= 0 ? o : items.length; };
     t.items.splice(place(t.items), 0, item); writeMeta(t);
     if (open?.t.id === x.id) slipIn(item, place(open.t.items), x.after); else fresh = item.name;
+    return item;
   } catch (e) { App.removeFiles(x.id, item.name + ',' + item.thumb); throw e; }
 }
 /** Adds an item to the take on screen without disturbing what's being watched or ticked. Goes to it if the person is still where they asked for it. */

@@ -950,7 +950,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
       const asked = performance.now(), v = await judge(small).catch(() => null); spend('Nano', asked);
       if (v) { judged = true; title = v.title; shots = applyVerdict(shots, v); }
     }
-    for (const [i, s] of shots.entries()) await emit({ kind: 'best', title: i ? 'Best shot' : 'Top pick', type: 'photo', width: s.w, height: s.h, blob: s.blob, thumb: s.thumb, ...(i ? {} : { best: true }) });
+    for (const [i, s] of shots.entries()) await emit({ kind: 'best', title: i ? 'Best shot' : 'Top pick', type: 'photo', width: s.w, height: s.h, blob: s.blob, thumb: s.thumb, at: s.f.t, ...(i ? {} : { best: true }) });
   });
   if (W) job('Looking at the wide view', () => wideViews(W, shots, A.step, calm ? 1 : 2, img => photo('wide', 'Wide view', img)));
   if (around) {

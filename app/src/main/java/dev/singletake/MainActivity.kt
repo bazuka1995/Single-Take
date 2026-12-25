@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); capture?.let { outState.putString("capture", it.name) }; outState.putBoolean("filming", filming); outState.putString("wanted", wanted) }
 
     override fun onStart() {
-        super.onStart(); shown = true; send("shown", JSONObject())
+        super.onStart(); shown = true; Work.seen(this); send("shown", JSONObject())
         if (skipped && !filming) { skipped = false; offerRecordings() }
     }
 
@@ -443,7 +443,7 @@ class MainActivity : ComponentActivity() {
         /** How far the take is, from 0 to 100, or -1 for no change. */
         @JavascriptInterface fun progress(percent: Int, text: String) = runOnUiThread { Work.progress(this@MainActivity, percent, text) }
         /** A take came to an end. Someone who has left the app is told. */
-        @JavascriptInterface fun ended(id: String, title: String) = runOnUiThread { if (!shown) Work.ended(this@MainActivity, id, title) }
+        @JavascriptInterface fun ended(id: String, title: String, thumb: String) = runOnUiThread { if (!shown) Work.ended(this@MainActivity, id, title, if (thumb == "") null else takes.file(id, thumb)) }
         @JavascriptInterface fun nanoStatus(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.status()) } }
         @JavascriptInterface fun nanoDownload(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.download { got, of -> send("nanoProgress", JSONObject().put("got", got).put("of", of)) }) } }
         @JavascriptInterface fun nanoWarm() { scope.launch(Dispatchers.IO) { Nano.warm() } }
