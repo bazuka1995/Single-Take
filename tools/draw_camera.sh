@@ -5,7 +5,7 @@ set -e; HERE=$(cd "$(dirname "$0")/.." && pwd); OUT=$(realpath -m "$1"); PIC=${2
 tar c -C "$HERE" --exclude=.git --exclude=build --exclude=.gradle --exclude=.kotlin . | tar x -C "$COPY"
 # Robolectric's own download doesn't get through every proxy, so this fetches what it needs and keeps it.
 JARS=${JARS:-$HOME/.cache/robolectric}; V=15-robolectric-13954326-i7; J=android-all-instrumented-$V.jar; mkdir -p "$JARS"
-[ -s "$JARS/$J" ] || { curl -fsSL -o "$JARS/$J.part" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$V/$J" && mv "$JARS/$J.part" "$JARS/$J"; }
+[ -s "$JARS/$J" ] || { curl -fsSL -o "$JARS/$J.part" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$V/$J" && mv "$JARS/$J.part" "$JARS/$J" || { echo "Couldn't download $J"; exit 1; }; }
 mkdir -p "$COPY/app/src/test/java/dev/singletake"; cp "$HERE/tools/DrawCamera.kt" "$COPY/app/src/test/java/dev/singletake/DrawTest.kt"
 cat >> "$COPY/app/build.gradle.kts" <<GRADLE
 android { testOptions { unitTests { isIncludeAndroidResources = true; all { it.systemProperty("robolectric.offline", "true"); it.systemProperty("robolectric.dependency.dir", "$JARS"); it.systemProperty("draw.out", "$OUT"); it.systemProperty("draw.scene", "$PIC"); it.outputs.upToDateWhen { false } } } } }
