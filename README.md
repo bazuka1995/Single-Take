@@ -6,7 +6,7 @@ An app that mimics the output of Samsung Camera's single take mode. Give it one 
 From some time in 2027 Android will refuse apps, and updates, that come from outside the Play Store and aren't registered with Google. When it does, don't uninstall Single Take, as that deletes its takes. Switch on the "advanced flow" for installing apps in the phone's developer options instead: it takes a restart and a day's wait, once.
 
 ## Getting a video in
-- **Record** opens the phone's own camera. On phones that can film with two rear lenses at once, it opens a camera that uses the normal and the wide-angle lens together. Both videos go to the gallery. The switch above the shutter chooses one lens or both. The ring round the shutter has a piece for each second and fills up as you film. At the top right, *4K 30* switches to *HD 60*, which gives the best slow motion, and the button beside it steadies the normal lens. *Fit* and *Fill* only change how the picture is shown, not what's recorded. While you film, messages and calls make no sound.
+- **Record** opens the phone's own camera. On phones that can film with two rear lenses at once, it opens a camera that uses the normal and the wide-angle lens together. Both videos go to the gallery. The switch above the shutter chooses one lens or both. The ring round the shutter has a piece for each second and fills up as you film. At the top right, *4K 30* switches to *HD 60*, which gives the best slow motion, and the button beside it steadies the normal lens. *Fit* and *Fill* only change how the picture is shown, not what's recorded. A volume button starts and stops filming too. If it gets good at the last moment, *+5 s* beside *Stop* films five seconds longer; tap it again for more, up to 60 in all. While you film, messages and calls make no sound.
 - **Hold Record and swipe up** for the phone's own camera instead, or tap *Phone* inside.
 - **From the phone's home screen**: hold the app's icon and tap *Record*, or drag it out to keep it as a button of its own. It opens the same camera.
 - **Choose video** picks one you already have.
@@ -30,17 +30,17 @@ The button at the top of the home screen opens the settings: what to make, music
 
 Tap a take's title to give it a name of your own; empty it to go back to the automatic one. The star beside it makes the take a favourite, which stays at the top of the home screen.
 
-Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made.
+Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made. If you've since deleted some from your gallery, tap *Save all* again (it says *All saved* by then): the app looks what has gone and offers to save that again. Copies you moved to another folder count as still there. If nothing has gone, it offers a second copy.
 
 **Free up space** in the settings removes the app's own copies of recordings that are still in the gallery. It checks first, and asks. Photos and clips stay, but those takes can no longer show the original, keep frames from it, or make more clips or other versions of the highlights. Videos you chose or shared in stay, unless you saved them to the gallery from here.
 
-You can leave the app or lock the phone while it works: a notification shows how far it is, and tells you when it's ready. Gemini Nano only works with the app on screen, so it makes its choice when you come back. Swiping the app away stops it. If that happens, the take is marked *Not finished*: open it and tap *Try again*, or choose a part of the video first.
+You can leave the app or lock the phone while it works: a notification shows how far it is, and tells you when it's ready. Gemini Nano only works with the app on screen, so it makes its choice when you come back. If something goes wrong, *Share test report* in the settings sends the technical details, without your pictures or their names. Swiping the app away stops it. If that happens, the take is marked *Not finished*: open it and tap *Try again*, or choose a part of the video first.
 
 ## Gemini Nano
 On phones where AICore offers the ML Kit Prompt API (such as Pixel 9 and newer), Gemini Nano looks at the finalists, chooses the top pick, drops weak ones and names the take. Without it the app's own scoring decides. The top pick says when Nano chose it, or why it couldn't.
 
 ## Looking through a take
-The buttons above the strip (*Photos*, *Looks*, *Clips*, *Kept*, *Original*) go to the first item of a kind. While you're selecting, they tick all of that kind. Turn the phone sideways to see a wide picture bigger. *Try again* on a take that isn't finished makes its photos and clips again, but keeps the frames and clips you picked yourself.
+The buttons above the strip (*Photos*, *Looks*, *Clips*, *Kept*, *Original*) go to the first item of a kind. While you're selecting, they tick all of that kind. While you choose, a tap on the big picture ticks it too. Spread two fingers on a photo, or tap it twice, for a closer look. Turn the phone sideways to see a wide picture bigger; unfolded, an upright one has the rest beside it. The original has a row of its frames under it: drag along it to find a moment, and it stays there if you look at something else in between. While a take is being made you can already tap its finished photos to see them. *Try again* on a take that isn't finished makes its photos and clips again, but keeps the frames and clips you picked yourself.
 
 ## How it's built
 - `app/src/main/java`: the Android side. Bringing videos in, saving, sharing, Gemini Nano.

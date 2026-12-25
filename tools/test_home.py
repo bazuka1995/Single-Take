@@ -3,7 +3,7 @@ import sys,os,mimetypes
 from playwright.sync_api import sync_playwright
 W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/assets/www'); S=sys.argv[1] if len(sys.argv)>1 else None
 if S: os.makedirs(S,exist_ok=True)
-MOCK="""window._gone=[];window._buzz=0;window.App={removeFiles(){},colours:()=>'{}',list:()=>JSON.stringify([...Array(30).keys()].map(i=>({id:'t'+i,created:i,taken:i,done:i!=2,camera:i==1,title:'Take '+i,items:[{name:'o.mp4',kind:'original',title:'Original video',type:'video',saved:i!=1}]})).filter(t=>!_gone.includes(t.id))),
+MOCK="""window._gone=[];window._buzz=0;window.App={gone(c){setTimeout(()=>fromApp('reply',{call:c,value:window._gone2||[]}))},removeFiles(){},colours:()=>'{}',list:()=>JSON.stringify([...Array(30).keys()].map(i=>({id:'t'+i,created:i,taken:i,done:i!=2,camera:i==1,title:'Take '+i,items:[{name:'o.mp4',kind:'original',title:'Original video',type:'video',saved:i!=1}]})).filter(t=>!_gone.includes(t.id))),
 ready(){window._ready=1},remove(id){_gone.push(id)},buzz(){_buzz++},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,nanoStatus(c){setTimeout(()=>fromApp('reply',{call:c,value:'none'}))},pick(){},working(){},progress(){},note(){},writeMeta:()=>true}"""
 bad=0
 def check(name,got,want):
@@ -31,7 +31,7 @@ with sync_playwright() as p:
         if S: pg.screenshot(path=f'{S}/{w}.png')
         check(t+' pictures in a row line up',pg.evaluate("(()=>{const r=[...document.querySelectorAll('.stack')].slice(0,innerWidth>800?5:2).map(e=>Math.round(e.getBoundingClientRect().top));return new Set(r).size})()"),1)
         tapon(1); check(t+' and take away',ticked(),['t0','t3']); press(2); check(t+' so does holding another',ticked(),['t0','t2','t3']); press(2)
-        pg.evaluate("fromApp('shown',{})"); tap('#drop'); check(t+' Delete asks first',[say().startswith('Delete these 2 takes?'),'stays there' in say(),gone()],[True,True,[]])
+        pg.evaluate("fromApp('shown',{})"); tap('#drop'); check(t+' Delete asks first',[say().startswith('Delete these 2 takes?'),'in your gallery stay' in say(),gone()],[True,True,[]])
         if S: pg.screenshot(path=f'{S}/{w}-ask.png')
         tap('#ask [value=no]'); check(t+' Keep keeps them, still ticked',[gone(),ticked()],[[],['t0','t3']])
         tap('#drop'); pg.evaluate('goBack()'); pg.wait_for_timeout(100); check(t+' so does going back',[asked(),gone(),ticked()],[False,[],['t0','t3']])

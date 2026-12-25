@@ -41,10 +41,12 @@ export function closeTrim() {
   $('frames').replaceChildren(); $('range').classList.remove('on');
   for (const e of [...Object.values(ends), $('cutUse'), $('cutPlay')]) e.disabled = true;
 }
+/** The same row of frames for another place. */
+export async function reel(src, box, still) { const file = await open(await (await fetch(src)).blob()); if (still()) await strip(file, still, box); }
 /** A few frames along the video, each as soon as it's there. */
-async function strip(file, still) {
+async function strip(file, still, box = $('frames')) {
   const n = 8, h = 128, w = Math.round(Math.min(256, h * file.width / file.height)), all = Array.from({ length: n }, () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
-  $('frames').replaceChildren(...all); let i = 0;
+  box.replaceChildren(...all); let i = 0;
   for await (const got of new MB.CanvasSink(file.video, { width: w, height: h, fit: 'cover', poolSize: 1 }).canvasesAtTimestamps(all.map((_, i) => file.start + (i + 0.5) * file.duration / n))) {
     if (!still()) return;
     if (got) all[i].getContext('2d').drawImage(got.canvas, 0, 0); i++;
@@ -76,6 +78,13 @@ for (const [k, e] of Object.entries(ends)) {
   e.onpointerup = e.onpointercancel = e.onlostpointercapture = () => { held = null; };
   // Its steps don't quite reach the end.
   e.oninput = () => { if (now) move(k, +e.value > now.long - 0.1 ? now.long : +e.value); };
+}
+// A finger anywhere else on the strip shows that moment and moves neither end. Playing goes on from there.
+{
+  let on = false; const to = e => { const r = $('track').getBoundingClientRect(); video.pause(); look(Math.max(0, Math.min(now.long - 0.05, (e.clientX - r.left) / r.width * now.long))); };
+  $('track').onpointerdown = e => { if (!now || $('cutUse').disabled || !e.isPrimary || e.button || e.target.closest('input')) return; on = true; $('track').setPointerCapture(e.pointerId); to(e); };
+  $('track').onpointermove = e => { if (on && now && e.isPrimary) to(e); };
+  $('track').onpointerup = $('track').onpointercancel = () => { on = false; };
 }
 $('cutPlay').onclick = () => {
   if (!video.paused) return video.pause();

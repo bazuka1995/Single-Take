@@ -34,6 +34,7 @@ class DrawTest {
             override fun length(seconds: Int) {}
             override fun fit() { fill = !fill }
             override fun phone() {}
+            override fun longer() {}
             override fun sideways() = window % 180 != 0
             override fun whole(w: Int, h: Int, sideways: Boolean) = !fill
             override fun lies() = false
@@ -44,7 +45,7 @@ class DrawTest {
         // Folded or unfolded with the camera open.
         from?.let { (a1, b1) -> v.measure(View.MeasureSpec.makeMeasureSpec(a1 * 2, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(b1 * 2, View.MeasureSpec.EXACTLY)); v.layout(0, 0, a1 * 2, b1 * 2); ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS) }
         lay(); s.say(text, true)
-        if (film >= 0) { s.starting(); s.filming(true); ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS); s.time(film) }
+        if (film >= 0) { s.starting(); s.filming(true); ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS); s.longer(seconds < 60); s.time(film, seconds * 1000L) }
         lay()
         val b = Bitmap.createBitmap(w * 2, h * 2, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
         File(out, "shots/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }

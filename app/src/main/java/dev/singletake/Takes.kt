@@ -144,11 +144,9 @@ class Takes(private val context: Context) {
     fun inGallery(id: String, name: String): Long? {
         val size = file(id, name).length()
         if (size == 0L) return null
-        // Saved twice, the second is called "name (1).mp4".
-        val ours = Regex(Regex.escape("SingleTake_${id.drop(1)}_${name.substringBeforeLast('.')}") + "( \\(\\d+\\))?" + Regex.escape("." + name.substringAfterLast('.')))
+        val ours = copyOf(id, name)
         val videos = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        val which = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.IS_PENDING}=0" +
-            if (Build.VERSION.SDK_INT >= 30) " AND ${MediaStore.MediaColumns.IS_TRASHED}=0" else ""
+        val which = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND $WHOLE"
         context.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME), which, arrayOf(Environment.DIRECTORY_DCIM + "/Single Take/"), null)?.use { row ->
             while (row.moveToNext()) {
                 if (!ours.matches(row.getString(1).orEmpty())) continue
@@ -159,6 +157,29 @@ class Takes(private val context: Context) {
         }
         return null
     }
+
+    /**
+     * Those of these items that no longer have a copy in the gallery. Unlike [inGallery] this counts a copy that was edited or moved
+     * to another folder, so it's only for offering to save again, never for removing anything.
+     */
+    fun gone(id: String, names: List<String>): List<String> {
+        val left = names.associateWith { copyOf(id, it) }.toMutableMap()
+        for (from in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)) {
+            val rows = context.contentResolver.query(from, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME), "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND $WHOLE", arrayOf("SingleTake_${id.drop(1)}_%"), null)
+            (rows ?: error("The gallery didn't answer")).use { row ->
+                while (row.moveToNext()) {
+                    val name = left.entries.find { it.value.matches(row.getString(1).orEmpty()) }?.key ?: continue
+                    // The gallery's list can be behind, so the file has to open.
+                    if (runCatching { context.contentResolver.openFileDescriptor(ContentUris.withAppendedId(from, row.getLong(0)), "r")?.use { it.statSize > 0 } }.getOrNull() == true) left -= name
+                }
+            }
+        }
+        return left.keys.toList()
+    }
+
+    /** What [saveToGallery] calls a copy. Saved twice, the second is called "name (1).mp4". */
+    private fun copyOf(id: String, name: String) =
+        Regex(Regex.escape("SingleTake_${id.drop(1)}_${name.substringBeforeLast('.')}") + "( \\(\\d+\\))?" + Regex.escape("." + name.substringAfterLast('.')))
 
     private fun stamp(photo: File, taken: Long) {
         val exif = ExifInterface(photo.path)
@@ -173,6 +194,8 @@ class Takes(private val context: Context) {
 
     companion object {
         private const val META = "take.json"
+        /** Copies in the gallery that are finished and not in its bin. */
+        private val WHOLE = "${MediaStore.MediaColumns.IS_PENDING}=0" + if (Build.VERSION.SDK_INT >= 30) " AND ${MediaStore.MediaColumns.IS_TRASHED}=0" else ""
         /** Videos still being copied in. They have no take.json yet. Outlives the screen, which Android may recreate meanwhile. */
         private val copying = ConcurrentHashMap.newKeySet<String>()
         private var last = 0L

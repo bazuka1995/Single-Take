@@ -22,7 +22,9 @@ function before(frames, duration, end, beat, shots) {
   let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
   return { parts, total, len, nth };
 }
-const near = { short: 0, long: 0 }; let films = 0;
+/** How many frames a moment begins with that are black or a blur. */
+const inside = (frames, p) => frames.filter(f => f.t >= p.a && f.t < p.b), dim = (frames, p) => { const top = Math.max(...frames.map(f => f.action)); return inside(frames, p).findIndex(f => f.action >= 0.1 * top); };
+const near = { short: 0, long: 0 }; let films = 0, later = 0;
 for (const long of [5, 6, 8, 10, 15, 20, 30, 60, 180]) for (const photos of [0, 3, 5]) for (let k = 0; k < 8; k++) {
   const count = Math.min(400, Math.round(long * 6)), start = k % 2 * 0.4, end = start + long, amount = 0.01 + 0.015 * k;
   const frames = Array.from({ length: count }, (_, i) => ({ t: start + (i + 0.5) * long / count, action: random(), move: { amount, x: 0.3, y: 0.6 }, faces: random() < 0.3 ? [{ x: 0.2, y: 0.1, w: 0.2, h: 0.3 }] : [], objects: [] }));
@@ -30,7 +32,12 @@ for (const long of [5, 6, 8, 10, 15, 20, 30, 60, 180]) for (const photos of [0, 
   is(name + ': small enough to keep', text.length < 26000, text.length); is(name + ': same subjects after keeping them', m.frames.every((f, i) => { const s = E.subjectOf(frames[i]); return s ? Math.abs(s.x - f.about.x) + Math.abs(s.h - f.about.h) < 1e-3 : !f.about; }));
   for (const tune of Object.keys(TUNES)) {
     const beat = beatOf(tune), same = E.cutPlan(frames, long, end, beat, shots), kept = E.cutPlan(m.frames, m.end - m.start, m.end, beat, shots), all = E.lengths(m, tune, photos);
-    is(`${name}, ${tune}: as it always was`, JSON.stringify(same) === JSON.stringify(before(frames, long, end, beat, shots)));
+    const old = before(frames, long, end, beat, shots), late = old.parts.some(p => !p.shot && dim(frames, p) > 1);
+    if (!late) is(`${name}, ${tune}: as it always was`, JSON.stringify(same) === JSON.stringify(old));
+    // A moment that begins dull begins later, by whole beats, and nothing else changes.
+    else { later++; const now = same.parts.filter(p => !p.shot); is(`${name}, ${tune}: as it always was, but for a dull beginning`, old.parts.filter(p => !p.shot).every(o => {
+      const p = now.find(p => p.b === o.b), k = dim(frames, o); if (k < 2) return p?.a === o.a; const by = p && (p.a - o.a) / beat; return p ? by > 0 && dim(frames, p) < 2 && (p.b < end ? Math.abs(by - Math.round(by)) < 1e-6 : true) : o.b - inside(frames, o)[k].t < Math.max(beat, 0.6) + beat;
+    }), JSON.stringify([old.parts, same.parts].map(l => l.map(p => [p.a, p.b])))); }
     is(`${name}, ${tune}: the same from what was kept`, same.parts.length === kept.parts.length && same.parts.every((p, i) => Math.abs(p.a - kept.parts[i].a) < 1e-3 && Math.abs(p.n - kept.parts[i].n) <= 1));
     for (const size of ['short', 'long']) if (all[size] == null) near[size]++; else is(`${name}, ${tune}: ${size} really is`, size === 'short' ? all.short <= 0.8 * all.usual : all.long >= 1.2 * all.usual);
     if (long >= 20 && photos) is(`${name}, ${tune}: there's room for a long one`, all.long != null);
@@ -44,6 +51,11 @@ for (const long of [5, 6, 8, 10, 15, 20, 30, 60, 180]) for (const photos of [0, 
     }
   }
 }
+// The lens covered for any part of the first two seconds, and moments that aren't all as good.
+for (const tune of Object.keys(TUNES)) for (const size of ['short', 'usual', 'long']) for (const long of [5, 5.5, 7, 8, 9, 12]) for (const dark of [0.4, 0.8, 1, 1.3, 1.6, 2]) for (let k = 0; k < 4; k++) {
+  const frames = Array.from({ length: Math.round(long * 6) }, (_, i) => ({ t: (i + 0.5) / 6, action: (i + 0.5) / 6 < dark ? 0.02 * random() : 0.3 + 0.7 * random(), move: { amount: 0.03, x: 0.3, y: 0.6 }, faces: [], objects: [] }));
+  const { parts } = E.cutPlan(frames, long, long, beatOf(tune), Array(3).fill(shot), size); is(`${tune}, ${size}, dark for ${dark} of ${long} s: opens on a picture`, parts.length > 1 && !parts[0].shot && parts.every(p => p.shot || dark - p.a < 0.34), JSON.stringify(parts.map(p => p.a)));
+}
 // A lens that's covered at first, in a video too short to choose from.
 for (const tune of Object.keys(TUNES)) {
   const dark = Array.from({ length: 60 }, (_, i) => ({ t: (i + 0.5) / 6, action: i < 12 ? 0.05 : 0.6, move: { amount: 0.03, x: 0.3, y: 0.6 }, faces: [], objects: [] }));
@@ -52,4 +64,4 @@ for (const tune of Object.keys(TUNES)) {
 { const old = E.readMoments('{"v":1,"frames":[[-1,0.9,0],[-0.5,0.9,0],[0.5,0.2,0],[1,0.2,0]],"start":-1.5,"end":2,"style":"calm"}'); is('old notes lose what was cut off', old.start === 0 && old.frames.length === 2 && old.frames[0].t === 0.5); }
 for (const text of ['', '{', '{}', 'null', '{"v":2,"frames":[[0,0,0]],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[[0,0,0]],"start":0,"end":9,"style":"waltz"}']) is('unusable notes give nothing: ' + text, E.readMoments(text) === null);
 is('no two tunes have the same beat', new Set(Object.keys(TUNES).map(beatOf)).size === Object.keys(TUNES).length); is('a take itself only gets the three it always had', [0, 0.03, 0.1].map(styleFor).join() === 'calm,bright,lively');
-console.log(`no longer version ${near.long} times, no shorter one ${near.short}, of ${films * 4}`); console.log(`${n - bad} of ${n} fine`); process.exit(bad ? 1 : 0);
+console.log(`${later} plans had a moment that begins later`); console.log(`no longer version ${near.long} times, no shorter one ${near.short}, of ${films * 4}`); console.log(`${n - bad} of ${n} fine`); process.exit(bad ? 1 : 0);

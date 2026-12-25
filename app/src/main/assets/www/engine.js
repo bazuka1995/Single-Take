@@ -771,6 +771,9 @@ export function cutPlan(frames, duration, end, beat, shots, size = 'usual') {
   // Fewer moments rather than one that's black or a blur.
   let top = 0;
   while (clips.length < wanted) { const s = busiest(frames, len, clips); if (!s || s.s < 0.2 * top) break; top ||= s.s; clips.push({ a: s.a, b: Math.min(s.b, end) }); }
+  // One that begins black or as a blur begins later, by whole beats.
+  const dull = 0.1 * Math.max(...frames.map(f => f.action));
+  for (const c of clips) { const f = frames.filter(f => f.t >= c.a && f.t < c.b), k = f.findIndex(f => f.action >= dull); if (k > 1) c.a = Math.max(c.a, c.b - Math.floor((c.b - f[k].t) / beat + 1e-6) * beat); }
   const photos = shots.slice(0, pics); let nth = 0;
   for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { c.nth = nth++; parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
   // Times are rounded to whole frames so the sound stays with the picture.

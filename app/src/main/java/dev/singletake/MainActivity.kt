@@ -45,6 +45,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -426,6 +427,12 @@ class MainActivity : ComponentActivity() {
                 val sizes = JSONObject()
                 for (n in names.split(',')) runCatching { takes.inGallery(id, n) }.onFailure { Log.w("SingleTake", "gallery", it) }.getOrNull()?.let { sizes.put(n, it) }
                 reply(call, sizes)
+            }
+        }
+        /** Replies with those of these items that no longer have a copy in the gallery, or null if it can't tell. */
+        @JavascriptInterface fun gone(call: String, id: String, names: String) {
+            scope.launch(Dispatchers.IO) {
+                reply(call, runCatching { JSONArray(takes.gone(id, names.split(','))) }.onFailure { Log.w("SingleTake", "gallery", it) }.getOrDefault(JSONObject.NULL))
             }
         }
         /** The take being made, or "" when there's nothing left to do. The screen stays on meanwhile. */

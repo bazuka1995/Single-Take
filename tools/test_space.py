@@ -9,7 +9,7 @@ window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.
 nanoStatus(c){say(c,'none')},pick(){},working(){},progress(){},note(t){window._note=t},shareReport(){},ended(){},
 save(c,id,n){window._save=()=>say(c,n)},write:()=>true,
 writeMeta(id,j){if(window._full===id)return false;L.push('list '+id);F[id+'/take.json']=j;return true},removeFiles(id,n){L.push('files '+id);n.split(',').forEach(x=>delete F[id+'/'+x])},
-inGallery(c,id,n){_asks++;const r={};for(const x of n.split(','))if(G[id+'/'+x])r[x]=F[id+'/'+x];say(c,r,window._wait||0)}};
+gone(c){say(c,[])},inGallery(c,id,n){_asks++;const r={};for(const x of n.split(','))if(G[id+'/'+x])r[x]=F[id+'/'+x];say(c,r,window._wait||0)}};
 window.take=(id,{wide,more=1,gallery='original.mp4',...rest}={})=>{const items=[...Array(more).keys()].map(i=>({name:i+'.jpg',thumb:i+'-t.jpg',kind:'best',title:'Best shot',type:'photo'}));
 const t={id,created:1,taken:1,done:true,camera:true,title:'Take '+id,items:[...items,{name:'original.mp4',thumb:'original-t.jpg',kind:'original',title:'Original video',type:'video',saved:true}],...rest};
 F[id+'/original.mp4']=300e6;F[id+'/original-t.jpg']=1;for(const i of items){F[id+'/'+i.name]=1;F[id+'/'+i.thumb]=1}if(wide){t.wide={name:'wide.mp4',saved:true,shift:.1};F[id+'/wide.mp4']=200e6}
@@ -38,7 +38,7 @@ with sync_playwright() as p:
     LEFT=['0-t.jpg','0.jpg','take.json']; WHOLE=sorted(LEFT+['original-t.jpg','original.mp4']); BOTH=sorted(WHOLE+['wide.mp4'])
 
     start("take('a',{wide:true,gallery:'original.mp4 wide.mp4'});take('b')")
-    check('it asks, with the size and what is lost',[asked(),q()],[True,'Free up 800 MB from 2 takes? Photos and clips stay. Those takes can no longer show the original video or keep frames from it. The videos in your gallery will be the only copies.'])
+    check('it asks, with the size and what is lost',[asked(),q()],[True,'Free up 800 MB from 2 takes? Photos and clips stay, but those takes can no longer show the original video or make more from it. The videos in your gallery will be the only copies.'])
     check('nothing is gone yet',[files('a'),files('b'),log()],[BOTH,WHOLE,[]])
     answer('no'); check('Not now keeps everything',[asked(),files('a'),files('b'),log(),said()],[False,BOTH,WHOLE,[],''])
     pg.locator('#free').tap(); wait(); pg.evaluate('goBack()'); wait(); check('so does going back, which stays in the settings',[asked(),pg.locator('#opts').is_visible(),files('a'),log()],[False,True,BOTH,[]])

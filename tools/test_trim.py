@@ -61,7 +61,7 @@ with sync_playwright() as p:
         pg.wait_for_function("(c=>c&&c.getContext('2d').getImageData(20,60,1,1).data[3])(document.querySelector('#frames canvas:last-child'))"); wait(300)
         if S: pg.screenshot(path=f'{S}/{w}-all.png')
         check(t+' the handles are big enough and on the screen',pg.evaluate("[...document.querySelectorAll('#track input')].every(e=>{const r=e.getBoundingClientRect();return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth})"),True)
-        check(t+' nothing overlaps or is cut off',pg.evaluate("(()=>{const r=['.stage','#cutRow','#range','#cutHint','footer'].map(s=>document.querySelector('#trim '+s).getBoundingClientRect());return r.every((q,i)=>q.height>10&&(!i||q.top>=r[i-1].bottom-1))&&r.at(-1).bottom<=innerHeight+1&&r[0].height>90})()"),True)
+        check(t+' nothing overlaps or is cut off',pg.evaluate("(()=>{const r=['.stage','#cutRow','#range','#cutHint','footer'].map(s=>document.querySelector('#trim '+s).getBoundingClientRect());const side=innerWidth>innerHeight&&innerHeight<=520;return r.every((q,i)=>q.height>10&&(!i||(side&&i===1?q.left>=r[0].right-1:q.top>=r[i-1].bottom-1)))&&r.at(-1).bottom<=innerHeight+1&&r[0].bottom<=innerHeight+1&&r[0].height>(side?250:90)})()"),True)
         check(t+' the strip has pictures',pg.evaluate("[...document.querySelectorAll('#frames canvas')].map(c=>c.getContext('2d').getImageData(20,60,1,1).data[3])"),[255]*8)
         drag('#cutFrom',.3,.2); check(t+' the start moves with the finger, and shows',reached(START+.3*D),True); drag('#cutTo',.8,.9); check(t+' so does the end',[reached(START+.8*D-.05),size()],[True,f'{.5*D:.1f} s'])
         if S: pg.screenshot(path=f'{S}/{w}-part.png')

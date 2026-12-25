@@ -9,8 +9,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -42,6 +40,10 @@ private const val SHADE = 0x8C000000.toInt()
 /** The same for buttons beside the picture, where shading black shows nothing. */
 private const val PLAIN = 0xFF29292E.toInt()
 private const val RED = 0xFFE5484D.toInt()
+/** How many seconds a tap adds while filming. */
+const val MORE = 5
+/** Dark enough for white words on it. */
+private const val DEEP = 0xFFC4302B.toInt()
 
 /** A round button drawn by [face] in a square 24 units wide. It can turn on the spot, as a circle looks the same any way up. */
 @SuppressLint("ViewConstructor")
@@ -135,19 +137,20 @@ private class Shutter(c: Context) : View(c) {
     override fun onDraw(canvas: Canvas) {
         val d = resources.displayMetrics.density; val mid = width / 2f; val r = mid - 6 * d
         paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.BUTT
-        // A soft dark edge, or the ring is lost against a white wall.
-        paint.color = 0x4D000000; paint.strokeWidth = 8 * d; canvas.drawCircle(mid, mid, r, paint)
+        // A dark edge, or the ring is lost against a white wall. Darker while filming, when it has to say how far it is in bright light.
+        paint.color = if (shape > 0) SHADE else 0x4D000000; paint.strokeWidth = (8 + 2 * shape) * d; canvas.drawCircle(mid, mid, r, paint)
         val each = 360f / pieces; val gap = if (pieces > 40) 2.4f else if (pieces > 20) 3.6f else 5f
         paint.strokeWidth = (if (shape > 0) 4 + shape else 4f) * d
         for (i in 0 until pieces) {
             val full = if (shape == 0f) if (i < drawn * pieces) 1f else 0f else (gone - i).coerceIn(0f, 1f)
             val from = -90 + i * each + gap / 2; val long = each - gap
-            if (full < 1) { paint.color = 0x59FFFFFF; canvas.drawArc(mid - r, mid - r, mid + r, mid + r, from, long, false, paint) }
+            if (full < 1) { paint.color = if (shape > 0) 0x47FFFFFF else 0x59FFFFFF; canvas.drawArc(mid - r, mid - r, mid + r, mid + r, from, long, false, paint) }
             if (full > 0) { paint.color = Color.WHITE; canvas.drawArc(mid - r, mid - r, mid + r, mid + r, from, long * full, false, paint) }
         }
         paint.style = Paint.Style.FILL; paint.color = RED
-        val half = (30 - 14 * shape - if (isPressed) 2 else 0) * d; val round = half * (1 - shape) + 6 * d * shape
-        canvas.drawRoundRect(mid - half, mid - half, mid + half, mid + half, round, round, paint)
+        val half = (30 - if (isPressed) 2 else 0) * d; canvas.drawCircle(mid, mid, half, paint)
+        // White on red shows on any background. Red alone is lost on grass.
+        val stop = 11 * d * shape; paint.color = Color.WHITE; canvas.drawRoundRect(mid - stop, mid - stop, mid + stop, mid + stop, 4 * d * shape, 4 * d * shape, paint)
         if (isFocused) { paint.style = Paint.Style.STROKE; paint.color = Color.WHITE; paint.strokeWidth = 2 * d; canvas.drawCircle(mid, mid, mid - d, paint) }
     }
 }
@@ -168,6 +171,8 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
         fun length(seconds: Int)
         fun fit()
         fun phone()
+        /** Films [MORE] seconds longer than was asked for. */
+        fun longer()
         /** Whether the camera's picture lies on its side in the window. */
         fun sideways(): Boolean
         /** Whether to show all of the picture, with bars, on a w by h screen. */
@@ -210,16 +215,19 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
     private val phone = Key(c, true, { does.phone() }) { v, p ->
         v.drawRoundRect(2.5f, 7f, 21.5f, 20f, 3f, 3f, p); v.drawLine(8.5f, 7f, 10f, 4f, p); v.drawLine(10f, 4f, 14f, 4f, p); v.drawLine(14f, 4f, 15.5f, 7f, p); v.drawCircle(12f, 13.3f, 3.6f, p)
     }.apply { caption = "Phone"; contentDescription = "Phone camera" }
-    private val shutter = Shutter(c).apply { isClickable = true; isFocusable = true; contentDescription = "Record"; setOnClickListener { does.shutter() } }
+    private val shutter = Shutter(c).apply { isClickable = true; isFocusable = true; contentDescription = "Record"; setOnClickListener { felt(); does.shutter() } }
     private val lenses = Choice(c, listOf(one, two), dp(48), dp(3))
     private val length = Choice(c, lengths.values.toList(), dp(48), dp(3))
-    private val keys = listOf(close, quality, steadyKey, one, two, fit, phone) + lengths.values
+    /** Takes the place of the phone's camera while filming. */
+    private val more = Key(c, true, { does.longer() }) { v, p -> write(v, p, "+$MORE s", 12f, 16.7f, 13f) }.apply { contentDescription = "Film $MORE seconds longer"; visibility = INVISIBLE }
+    private val keys = listOf(close, quality, steadyKey, one, two, fit, phone, more) + lengths.values
     private val extras = listOf(close, quality, steadyKey, lenses, length, fit, phone)
 
+    private val pill = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(SHADE) }
     private val status = TextView(c).apply {
         setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Key.MEDIUM; fontFeatureSettings = "tnum"
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE; setPadding(dp(18), dp(9), dp(18), dp(9))
-        background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(SHADE) }
+        background = pill
     }
     private val hush = Runnable { status.animate().alpha(0f).setDuration(250).withEndAction { status.visibility = INVISIBLE }.start() }
 
@@ -238,7 +246,7 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
             shownX = if (same) x else y; shownY = if (same) y else x
             // Only the unfolded screen has its buttons in the bars, which are there when it's all shown.
             val shade = if (whole && roomy(w, h)) PLAIN else SHADE
-            for (k in listOf(close, quality, steadyKey, fit, phone)) k.shade = shade
+            for (k in listOf(close, quality, steadyKey, fit, phone, more)) k.shade = shade
             lenses.shade(shade); length.shade(shade)
             fit.caption = if (whole) "Fill" else "Fit"
             fit.contentDescription = if (whole) "Showing all of the picture. Fill the screen instead" else "Showing ${(x * y * 100).toInt()} percent of the picture. Show all of it instead"
@@ -252,7 +260,8 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
             lenses.upright = roomy(a, b); length.upright = roomy(a, b)
             fun size(v: View, n: Int) = v.measure(MeasureSpec.makeMeasureSpec(dp(n), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(n), MeasureSpec.EXACTLY))
             for (v in listOf(close, quality, steadyKey)) size(v, 48)
-            size(fit, 60); size(phone, 60); size(shutter, 96)
+            for (v in listOf(fit, phone, more)) size(v, 60)
+            size(shutter, 96)
             for (v in listOf(lenses, length)) v.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
             setMeasuredDimension(a, b)
         }
@@ -264,16 +273,16 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
                 val x = column(w, h); val mid = h / 2; val half = (lenses.measuredHeight + dp(16) + length.measuredHeight) / 2
                 put(close, x, top); put(steadyKey, w - x - dp(28), top); put(quality, w - x + dp(28), top)
                 put(lenses, x, mid - half + lenses.measuredHeight / 2); put(length, x, mid + half - length.measuredHeight / 2)
-                put(shutter, w - x, mid); put(fit, w - x, mid - dp(110)); put(phone, w - x, mid + dp(110))
+                put(shutter, w - x, mid); put(fit, w - x, mid - dp(110)); for (v in listOf(phone, more)) put(v, w - x, mid + dp(110))
             } else {
                 val y = h - edge - dp(68); val side = minOf(w / 2 - dp(46), dp(140))
                 put(close, dp(40), top); put(quality, w - dp(40), top); put(steadyKey, w - dp(96), top)
-                put(shutter, w / 2, y); put(fit, w / 2 - side + dp(12), y); put(phone, w / 2 + side - dp(12), y)
+                put(shutter, w / 2, y); put(fit, w / 2 - side + dp(12), y); for (v in listOf(phone, more)) put(v, w / 2 + side - dp(12), y)
                 val above = y - dp(96); val half = (lenses.measuredWidth + dp(12) + length.measuredWidth) / 2
                 put(lenses, w / 2 - half + lenses.measuredWidth / 2, above); put(length, w / 2 + half - length.measuredWidth / 2, above)
             }
         }
-    }.apply { for (v in extras + shutter) addView(v) }
+    }.apply { for (v in extras + shutter + more) addView(v) }
 
     private val line = FrameLayout(c).apply { addView(status, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
     private val controls = Turned(c).apply { addView(board) }
@@ -293,7 +302,7 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
     fun show(fast: Boolean, steady: Boolean, both: Boolean, seconds: Int) {
         this.fast = fast; this.steady = steady
         quality.contentDescription = "Quality, " + if (fast) "1080p, 60 frames a second" else "4K, 30 frames a second"; quality.invalidate()
-        steadyKey.contentDescription = if (steady) "Steady on" else "Steady off"; steadyKey.invalidate()
+        steadyKey.contentDescription = if (steady) "Steady on" else "Steady off"; steadyKey.on = steady // Lit, or it looks like Android's sign for vibrating.
         one.on = !both; two.on = both
         one.contentDescription = "Normal lens only"; two.contentDescription = "Both lenses"
         for ((n, key) in lengths) key.on = seconds == n
@@ -304,7 +313,7 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
     fun say(text: String, ready: Boolean, brief: Boolean = false) {
         shutter.isEnabled = ready; shutter.alpha = if (ready) 1f else 0.45f
         status.removeCallbacks(hush); status.animate().cancel()
-        size(15f); status.text = text; status.alpha = 1f; status.visibility = if (text == "") INVISIBLE else VISIBLE
+        pill.setColor(SHADE); size(15f); status.text = text; status.alpha = 1f; status.visibility = if (text == "") INVISIBLE else VISIBLE
         if (brief) status.postDelayed(hush, 2_200)
     }
 
@@ -320,17 +329,26 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
     }
 
     fun filming(on: Boolean) {
-        shutter.filming(on); shutter.contentDescription = if (on) "Stop" else "Record"
+        shutter.filming(on); shutter.contentDescription = if (on) "Stop" else "Record"; longer(on)
         if (!on) status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
-    /** How long it has been filming. It can be stopped once there's something to keep. */
-    fun time(ms: Long) {
+    /** Whether it can film for longer than it's going to. */
+    fun longer(can: Boolean) { more.visibility = if (can) VISIBLE else INVISIBLE }
+    fun pieces(seconds: Int) = shutter.pieces(seconds)
+
+    /** The volume button, which does what the record button would. */
+    fun press() { if (shutter.isEnabled) shutter.performClick() }
+    /** A tick in the hand, for whoever is watching the child and not the screen. */
+    fun felt() { performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK) }
+
+    /** How long it has been filming, and when it stops. It can be stopped once there's something to keep. */
+    fun time(ms: Long, longest: Long) {
         shutter.gone(ms / 1000f)
         if (ms > 1_000) { shutter.isEnabled = true; shutter.alpha = 1f }
         status.removeCallbacks(hush); status.animate().cancel(); status.alpha = 1f; status.visibility = VISIBLE
-        size(20f)
-        status.text = SpannableString("● %d:%02d".format(ms / 60_000, ms / 1000 % 60)).apply { setSpan(ForegroundColorSpan(RED), 0, 1, 0) }
+        fun clock(ms: Long) = "%d:%02d".format(ms / 60_000, ms / 1000 % 60)
+        pill.setColor(DEEP); size(20f); status.text = "${clock(ms)} / ${clock(longest)}"
         status.contentDescription = null
     }
 

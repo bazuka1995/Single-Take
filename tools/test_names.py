@@ -8,7 +8,7 @@ MOCK="""window.F=JSON.parse(sessionStorage.F||'{}');window.L=[];window._notes=[]
 addEventListener('pagehide',()=>sessionStorage.F=JSON.stringify(F));
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.endsWith('/take.json')).map(k=>JSON.parse(F[k])).sort((a,b)=>b.created-a.created)),ready(){window._ready=1},remove(id){L.push('remove '+id);for(const k of Object.keys(F))if(k.startsWith(id+'/'))delete F[k]},buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,
 nanoStatus(c){say(c,sessionStorage.nano||'none')},nanoWarm(){},nanoAsk(c){window._judge=()=>say(c,'BEST: 2\\nBAD: none\\nTITLE: Nano says')},pick(){},working(){},progress(){},note(t){_notes.push(t)},shareReport(){},ended(){},
-save(c,id,n){window._save=()=>say(c,n)},write(id,n){F[id+'/'+n]=1;return true},inGallery(c,id,n){say(c,Object.fromEntries(n.split(',').map(x=>[x,9])))},
+save(c,id,n){window._save=()=>say(c,n)},write(id,n){F[id+'/'+n]=1;return true},gone(c){say(c,[])},inGallery(c,id,n){say(c,Object.fromEntries(n.split(',').map(x=>[x,9])))},
 writeMeta(id,j){if(window._full)return false;F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])}};
 window.take=(n,rest={})=>{const id='t'+n,shot=i=>({name:i+'.jpg',thumb:i+'-t.jpg',kind:'best',title:i?'Best shot':'Top pick',type:'photo',best:!i,saved:true}),t={id,created:n*864e5,taken:n*864e5,done:true,camera:true,title:'Auto '+n,items:[shot(0),shot(1),{name:'original.mp4',kind:'original',title:'Original video',type:'video',saved:true}],...rest};F[id+'/take.json']=JSON.stringify(t);return t};
 window.video=n=>fromApp('video',JSON.parse(F['t'+n+'/take.json']))"""
@@ -72,13 +72,13 @@ with sync_playwright() as p:
     into(4); check('the star is lit in the take',starred(),'true'); tap('#star'); pg.evaluate('_full=1'); tap('#star'); check('off, and not on if that can’t be written',[starred(),marks(4)[1]],['false',False]); pg.evaluate('_full=0'); back(); check('and it goes back to its place',order(),['Auto 2','Auto 5','Auto 4','Auto 3','Auto 1'])
     into(5); tap('#star'); rename('Mine'); back()
     pg.locator('.take').nth(2).dispatch_event('pointerdown',{'isPrimary':True,'button':0}); wait(550); tap('#all'); check('Select all takes them all',pg.locator('.take[aria-pressed=true]').count(),5)
-    tap('#drop'); check('deleting says how many are favourites',say(),'Delete these 5 takes? 2 are favourites. Anything you saved to your gallery stays there.'); tap('#ask [value=no]'); check('Keep keeps them, still ticked',[len(order()),pg.locator('.take[aria-pressed=true]').count()],[5,5])
+    tap('#drop'); check('deleting says how many are favourites',say(),'Delete these 5 takes? 2 are favourites. The copies in your gallery stay there.'); tap('#ask [value=no]'); check('Keep keeps them, still ticked',[len(order()),pg.locator('.take[aria-pressed=true]').count()],[5,5])
     tap('#all'); pg.locator('.take').nth(0).tap(); pg.locator('.take').nth(1).tap(); tap('#drop'); check('all of them',say().startswith('Delete these 2 takes? They’re all favourites. '),True); tap('#ask [value=no]')
     pg.locator('.take').nth(0).tap(); pg.locator('.take').nth(2).tap(); tap('#drop'); check('one of them',say().startswith('Delete these 2 takes? One is a favourite. '),True); tap('#ask [value=yes]'); check('and it isn’t blocked',order(),['Mine','Auto 3','Auto 1'])
     into(5); tap('#bin'); check('the bin inside says it too',say().startswith('Delete “Mine”? It’s a favourite. '),True); tap('#ask [value=no]')
     tap('#select'); 
     for i in (1,2): pg.locator('#film .cell').nth(i).tap()
-    tap('#saveAll'); check('so does deleting everything in it',say(),'Delete these 3 items? That’s everything in this favourite. Copies in your gallery stay there.'); tap('#ask [value=no]'); tap('#select'); back()
+    tap('#saveAll'); check('so does deleting everything in it',say(),'Delete these 3 items? That’s everything in this favourite. The copies in your gallery stay there.'); tap('#ask [value=no]'); tap('#select'); back()
     tap('#gear'); tap('#free'); wait(300); tap('#ask [value=yes]'); wait(300); check('Free up space keeps the name and star',[marks(5),len(meta(5)['items'])],[['Mine',True,'Auto 5'],2]); tap('#optsDone')
 
     # Something holding an older copy of the take writes after the name and star were chosen.

@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (25 Dec 2026, release v0.1.44)
+## State (25 Dec 2026, release v0.1.45)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -18,6 +18,7 @@ Not tested anywhere, so suspect these first:
 - Gemini Nano without Google's usage reports (`TransportBackendDiscovery` in the manifest). If a top pick no longer says it was chosen by Nano, suspect this first
 - leaving the camera with the power button, and whether messages really stay silent while filming
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
+- the volume buttons, *+5 s*, the ticks in the hand, two fingers on a 4K photo, and how fast the original's row of frames fills on a phone
 - trimming, extra clips and other Highlights versions on a phone, how the new Playful tune sounds, and the app icon's Record shortcut from a real launcher
 - the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
 - the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
@@ -153,10 +154,16 @@ Not tested anywhere, so suspect these first:
 - **`playful` music is only for other versions**: `styleFor` never picks it. Nobody has listened to it. Its `hop` branch in `compose` leaves the other tunes as they were.
 - **`lively` is 900/7 beats a minute** and every other tune fits whole frames too, or the cuts slip off the beat. In `hit` the volume starts at 0: otherwise the sample before a hit
   plays at full strength, a loud click. `tools/test_sound.py` listens for those.
-- **`cutPlan` stops when the next moment scores under a fifth of the best**: a short video that began with the lens covered opened on black. At a quarter, ordinary Lively films change. One that's
-  dark for the first second or two can still open on up to a second of it, as a moment is judged by its average.
+- **`cutPlan` stops when the next moment scores under a fifth of the best**: a short video that began with the lens covered opened on black. At a quarter, ordinary Lively films change. A moment is
+  judged by its average, so one that begins dull (under a tenth of the best frame) then begins later, by whole beats.
 - **Human's own picture filter stays off**: it sets a brightness from the first picture it ever sees and keeps it, so a black first frame cost every later take its faces.
 - **`open` never starts before 0**: a video cut in another app can still hold what was cut off, with times below zero. No player shows it, and neither may we.
+- **Saved doesn't mean still there**: the person may have deleted the gallery's copy. `Takes.gone` looks by name in every folder, so an edited or moved copy counts; it's for offering to save again (`askAgain`) and
+  for what a question before deleting says (`nowSaved`). `Takes.inGallery` stays the strict one, for removing. The buttons still go by `saved`. A second copy leaves out the recordings, as they're big.
+- **The original has its own controls** (`bar` in `app.js`), as the browser's darkened the picture a moment is chosen from. Its frames (`reel` in `trim.js`) are only read when it's shown and nothing is being made. `open.at` is where it was left.
+- **A closer look at a photo is a transform** on the picture that's already there (`closer`), so it takes no more memory. Anything that shows another item, take or size must put it back, or swiping stays off. `tools/test_look.py` covers it.
+- **Upright takes unfolded have the picture beside the rest** (`tall`), as people mostly film upright and it filled a third of the screen. It goes by the best shot, not the item in view, or the screen would jump while swiping.
+- ***+5 s* never goes past 60 s** (`canLonger`): that's the most that was looked at for heat and memory. The person asked for 5 rather than 15. The space is checked again for the whole length.
 - **Black and white gets its contrast from soft light** (`punch`), as a contrast filter turned a black cat into a flat shape.
 - **Every decoded frame is copied at full size on Android** (Mediabunny's way round a Chromium bug). Copying at the clip's size saved a quarter to a third in desktop Chrome; on the Pixel it may
   be only seconds. Wait for the report's `seconds:` line, and only do it if "decoding" is large. Code pretending to be Android in the tests runs that path.
@@ -220,6 +227,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_space.py [out]                      # Free up space, with a pretend gallery
     python3 tools/test_between.py [out]                    # the made slow motion frames, on drawn pictures
     python3 tools/test_names.py [out]                      # names and favourites
+    python3 tools/test_look.py [out]                       # looking through a take: two fingers, ticking, the original's frames, photos while it's made
     python3 tools/test_trim.py video.mp4 [out]             # the trim screen, with pretend making
     python3 tools/test_part.py video.mp4 out/part          # a real take of only a part: nothing from outside it (needs ffmpeg)
     python3 tools/test_more.py [out]                       # more clips for a finished take, with a pretend engine

@@ -34,6 +34,7 @@ import android.util.Range
 import android.util.Size
 import android.util.TypedValue
 import android.view.Display
+import android.view.KeyEvent
 import android.view.Gravity
 import android.view.OrientationEventListener
 import android.view.Surface
@@ -134,6 +135,8 @@ class LensActivity : ComponentActivity() {
     private var tooHot = false
     /** The heat ended this recording. */
     private var overheated = false
+    /** Nobody stopped it: the time was up, or the phone got too hot. */
+    private var byItself = false
     private var tilt = OrientationEventListener.ORIENTATION_UNKNOWN
 
     private lateinit var picture: SurfaceView
@@ -192,7 +195,11 @@ class LensActivity : ComponentActivity() {
         screen = LensScreen(this, picture, object : LensScreen.Actions {
             override fun close() = finish()
             override fun shutter() { if (recording) stop() else record() }
-            override fun quality() { fast = !fast; change(if (fast) "1080p, 60 frames a second" else "4K, 30 frames a second") { putBoolean("fast", fast) } }
+            override fun quality() { fast = !fast; change(if (fast) "HD 60: best for slow motion" else "4K 30: sharpest photos") { putBoolean("fast", fast) } }
+            override fun longer() {
+                if (!recording || ending || !canLonger()) return
+                longest += MORE * 1000L; screen.pieces((longest / 1000).toInt()); screen.longer(canLonger()); Report.add("filming on, to ${longest / 1000} s")
+            }
             override fun steady() { steady = !steady; change(if (steady) "Steady on" else "Steady off") { putInt("steady", if (steady) 1 else 0) } }
             override fun lenses(both: Boolean) { if (both != dual) { dual = both; change(if (both) "Both lenses" else "Normal lens only") { putBoolean("dual", both) } } }
             override fun length(seconds: Int) { saved.edit().putInt("seconds", seconds).apply(); show(); if (ready) screen.say("Stops after $seconds seconds" + if (warning == "") "" else ". $warning", ready = true, brief = warning == "") }
@@ -227,6 +234,15 @@ class LensActivity : ComponentActivity() {
     /** Whether it can film now. */
     private var ready = false
     private fun say(text: String, ready: Boolean = false, brief: Boolean = false) = runOnUiThread { if (!isDestroyed) { this.ready = ready; screen.say(text, ready, brief) } }
+
+    /** The volume buttons film too, as in other camera apps. So do Bluetooth remotes, which send the same key. */
+    private val films = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_CAMERA)
+    override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        if (code !in films) return super.onKeyDown(code, event)
+        if (event.repeatCount == 0 && ::screen.isInitialized) screen.press()
+        return true
+    }
+    override fun onKeyUp(code: Int, event: KeyEvent) = code in films || super.onKeyUp(code, event)
 
     private fun screenTurn() = when (((if (Build.VERSION.SDK_INT >= 30) runCatching { display }.getOrNull() else null) ?: getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY))?.rotation) { Surface.ROTATION_90 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_270 -> 270; else -> 0 }
 
@@ -321,7 +337,7 @@ class LensActivity : ComponentActivity() {
                 override fun onDisconnected(camera: CameraDevice) = gone(mine, camera, "Another app is using the camera")
                 override fun onError(camera: CameraDevice, error: Int) { Report.add("camera error $error"); gone(mine, camera, "The camera stopped. Close this and try again") }
             }, work)
-        } catch (e: Exception) { Log.w("SingleTake", "camera", e); say("The camera didn't open") }
+        } catch (e: Exception) { Log.w("SingleTake", "camera", e); say("The camera didn't open. Close this and try again") }
     }
 
     private fun gone(mine: Int, camera: CameraDevice, why: String) {
@@ -360,7 +376,7 @@ class LensActivity : ComponentActivity() {
                     try {
                         s.setRepeatingRequest(request(camera, p, listOf(screen)), counter, work)
                         Report.add("lenses: using $p, lenses ${lenses.normal} and ${lenses.wide}")
-                        runOnUiThread { warning = trouble(p); say(warning.ifEmpty { news }, ready = true, brief = warning == ""); news = "" }
+                        runOnUiThread { warning = trouble(p); say(warning.ifEmpty { news.ifEmpty(::tip) }, ready = true, brief = warning == ""); news = "" }
                     } catch (e: Exception) { session = null; next(e) }
                 }
                 override fun onConfigureFailed(s: CameraCaptureSession) { if (mine == round) next("refused") }
@@ -371,10 +387,16 @@ class LensActivity : ComponentActivity() {
         } catch (e: Exception) { next(e) }
     }
 
+    /** Said the first three times there's nothing else to say. */
+    private fun tip(): String {
+        val n = saved.getInt("tips", 0); if (n >= 3) return ""
+        saved.edit().putInt("tips", n + 1).apply(); return "A volume button films too"
+    }
+
     /** What isn't as it was asked for, or nothing. */
     private fun trouble(p: Plan) = listOfNotNull(
         "The wide-angle lens isn't available, so only the normal one films".takeIf { dual && !p.wide },
-        "The most this phone can do here is ${p.size.height}p, ${p.fps} frames a second".takeIf { p.fps != (if (fast) 60 else 30) || p.size.height != (if (fast) 1080 else 2160) },
+        "The most this phone can do here is ${when (p.size.height) { 2160 -> "4K"; 1080 -> "HD"; else -> "${p.size.height}p" }} ${p.fps}".takeIf { p.fps != (if (fast) 60 else 30) || p.size.height != (if (fast) 1080 else 2160) },
         "Not steadied".takeIf { steady && p.steady == OFF },
         "No sound, as the microphone isn't allowed".takeIf { checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED },
     ).joinToString(". ")
@@ -409,13 +431,18 @@ class LensActivity : ComponentActivity() {
         return (sensorTurn + held) % 360
     }
 
+    /** The room that filming for this long needs. Each video is kept in the app and in the gallery, and the page puts a third copy on disk while it works. What's made needs room too. */
+    private fun room(seconds: Int) = (if (dual) 6 else 3) * (if (fast) TwinRecorder.bitRate(1920, 1080, 60) else TwinRecorder.bitRate(3840, 2160, 30)) / 8L * seconds + 300_000_000
+
+    /** Whether filming can go on for longer than it will. Never past the longest length, as that's what a take can be made of. */
+    private fun canLonger() = (longest / 1000).toInt() + MORE <= LENGTHS.last() && filesDir.usableSpace >= room((longest / 1000).toInt() + MORE)
+
     private fun record() {
         if (recording || ending) return
         longest = seconds(this) * 1000L
         if (runCatching { power.currentThermalStatus }.getOrDefault(0) >= HOT) { Report.add("too hot to film, ${Report.heat(this)}"); say("Your phone is too hot to film. Let it cool down first", ready = true); return }
-        // Each video is kept in the app and in the gallery, and the page puts a third copy on disk while it works. What's made needs room too.
-        val room = (if (dual) 6 else 3) * (if (fast) TwinRecorder.bitRate(1920, 1080, 60) else TwinRecorder.bitRate(3840, 2160, 30)) / 8L * seconds(this) + 300_000_000
-        if (filesDir.usableSpace < room) { say("Not enough space for ${seconds(this)} seconds. Free up %.1f GB".format((room - filesDir.usableSpace) / 1e9 + 0.05), ready = true); return }
+        val room = room(seconds(this))
+        if (filesDir.usableSpace < room) { say("Not enough space for ${seconds(this)} seconds. Free up %.1f GB".format((room - filesDir.usableSpace) / 1e9 + 0.05) + if (seconds(this) > LENGTHS[0]) " or choose a shorter time" else "", ready = true); return }
         recording = true; ready = false
         watchHeat(true) // From here on it always ends in stop or problem.
         screen.starting()
@@ -428,7 +455,7 @@ class LensActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= 30) runCatching { s.device.cameraAudioRestriction = CameraDevice.AUDIO_RESTRICTION_VIBRATION_SOUND }
                 r.start(turn, sound)
                 s.setRepeatingRequest(request(s.device, p, listOf(screen) + r.surfaces), counter, work)
-                runOnUiThread { began = SystemClock.elapsedRealtime(); this.screen.filming(true); tick() }
+                runOnUiThread { began = SystemClock.elapsedRealtime(); this.screen.filming(true); this.screen.longer(canLonger()); tick() }
             } catch (e: Exception) { Log.w("SingleTake", "two lenses", e); recording = false; problem() }
         }
     }
@@ -443,10 +470,10 @@ class LensActivity : ComponentActivity() {
     private fun tick() {
         if (!recording || ending) return
         val gone = SystemClock.elapsedRealtime() - began
-        if (gone >= longest) return stop()
+        if (gone >= longest) { byItself = true; return stop() }
         // Not before there's something to keep, like the button.
-        if (tooHot && gone > 1_000) { overheated = true; Report.add("too hot, so filming stopped after ${gone / 1000} s"); return stop() }
-        screen.time(gone)
+        if (tooHot && gone > 1_000) { overheated = true; byItself = true; Report.add("too hot, so filming stopped after ${gone / 1000} s"); return stop() }
+        screen.time(gone, longest)
         screen.postDelayed(::tick, 100)
     }
 
@@ -474,6 +501,7 @@ class LensActivity : ComponentActivity() {
                 if (!kept) { normal.delete(); File(from, name).delete() }
                 work.post { round++; recording = false; shut(); encoderThread.quitSafely(); if (isDestroyed) cameraThread.quitSafely() }
                 runOnUiThread {
+                    if (kept && byItself && !isDestroyed) screen.felt() // The microphone is off by now.
                     when {
                         // Closed from outside, by a tap on a notification or the app's icon. Too late for a result.
                         isFinishing || isDestroyed -> missed?.invoke(name.takeIf { kept }, result?.shiftUs, false)

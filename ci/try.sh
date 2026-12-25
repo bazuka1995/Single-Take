@@ -21,15 +21,16 @@ adb shell cmd package query-activities --brief -a android.intent.action.SEND_MUL
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity; sleep 12; shot 1-home
 
-tap() { # Taps a button by its text.
+spot() { # Finds a button by its text.
   local n; at= # The first look often misses what's inside a web page, so look again.
   for n in 1 2 3 4; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml > ui.xml
     at=$(python3 -c "import re,sys; m=re.search(r'(?:text|content-desc)=\"$1\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', open('ui.xml').read()); print((int(m[1])+int(m[3]))//2, (int(m[2])+int(m[4]))//2) if m else ''")
     [ -n "$at" ] && break; sleep 3
   done
-  echo "tap $1: $at"; [ -n "$at" ] && adb shell input tap $at
+  [ -n "$at" ]
 }
+tap() { spot "$1"; echo "tap $1: $at"; [ -n "$at" ] && adb shell input tap $at; }
 
 # Another app that isn't responding, just after a slow start, covers ours with a message. If it's ours, that's a real problem.
 uncover() {
@@ -95,6 +96,16 @@ SAVED=$(gallery)
 echo "Saved to gallery: $SAVED"
 CLIPS=$(adb shell content query --uri content://media/external/video/media --projection _display_name:is_pending | grep SingleTake_ | grep -c is_pending=0)
 echo "Clips the gallery lists: $CLIPS"; [ "$CLIPS" -ge 4 ] || { echo "Missing: clips in the gallery"; exit 1; }
+# Deleted from the gallery, a photo and a clip can be saved again, and what's still there isn't copied twice.
+PHOTO=$(adb shell ls "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -m1 'best.jpg'); CLIP=$(adb shell ls "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -m1 'boomerang.mp4')
+adb shell rm "'/sdcard/DCIM/Single Take/$PHOTO'" "'/sdcard/DCIM/Single Take/$CLIP'"; sleep 3; [ "$(gallery)" -eq $((SAVED - 2)) ] || { echo "Missing: a gallery without two of them ($SAVED, then $(gallery))"; exit 1; }
+tap "All saved"; sleep 4; shot 4a-gone; grep -oE 'text="You[^"]*before[^"]*"' ui.xml
+tap "Save again" || { echo "Missing: the question whether to save again"; exit 1; }
+sleep 6; [ "$(gallery)" -eq "$SAVED" ] || { echo "Missing: just those two again ($SAVED, now $(gallery))"; exit 1; }
+adb shell ls "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -qx "$PHOTO" || { echo "Missing: $PHOTO again"; exit 1; }
+tap "All saved"; sleep 4; shot 4b-there; spot "Save again"; grep -q 'still in your phone' ui.xml || { echo "Missing: that they're all still there"; exit 1; }
+tap "Not now" || { echo "Missing: a way out of the question"; exit 1; }
+sleep 2; [ "$(gallery)" -eq "$SAVED" ] || { echo "Missing: nothing saved after Not now"; exit 1; }
 tap "Share"; sleep 5; shot 5-share; echo "On top after Share: $(adb shell dumpsys activity activities | grep -m1 -i "topResumedActivity" | tr -d "\r")"; adb shell input keyevent BACK
 adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime chromium cr_MediaCodecBridge > tryout/log.txt
 echo "$T" > tryout/take.json
@@ -141,23 +152,28 @@ for f in $(cd tryout/dcim; ls -t SingleTake_*_wide.mp4 | head -1); do
     ffmpeg -v error -i "tryout/dcim/$g" -fps_mode passthrough -f null - || { echo "Missing: a whole $g"; exit 1; }
   done
 done
-# Leaving part way must keep both recordings too: by going back, by opening the app from outside, and by going home and staying there.
-for how in back icon home; do
+# Leaving part way must keep both recordings too: by going back, by opening the app from outside, and by going home and staying there. A volume button stops it like Stop does.
+for how in back icon home volume; do
   BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
   tap Record || { echo "Missing: the record button ($how)"; exit 1; }
   sleep 4
-  if [ $how = back ]; then adb shell input keyevent BACK; elif [ $how = home ]; then adb shell input keyevent HOME; else adb shell am start -n $P/.MainActivity >/dev/null; fi
+  if [ $how = back ]; then adb shell input keyevent BACK; elif [ $how = home ]; then adb shell input keyevent HOME; elif [ $how = volume ]; then adb shell input keyevent VOLUME_UP; else adb shell am start -n $P/.MainActivity >/dev/null; fi
   sleep 10; shot 8-$how
   both || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
 done
 # With one lens chosen, only the normal lens films, and the choice is kept.
 BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
 tap "Normal lens only" || { echo "Missing: the switch to one lens"; exit 1; }
-sleep 6; shot 8b-one; tap Record || { echo "Missing: the record button (one lens)"; exit 1; }
-sleep 5; adb shell input tap $at
+sleep 6; shot 8b-one; spot "Phone camera" || { echo "Missing: the phone camera button (one lens)"; exit 1; }
+MORE=$at; tap Record || { echo "Missing: the record button (one lens)"; exit 1; }
+# Five seconds more, with the button that takes the place of the phone's camera, and then it stops by itself.
+sleep 5; adb shell input tap $MORE; sleep 1; shot 8e-more; sleep 12
 for i in $(seq 1 12); do sleep 5; [ "$(gallery)" -gt "$BEFORE" ] && break; done; sleep 10
 [ "$(gallery)" -eq $((BEFORE + 1)) ] || { echo "Missing: one recording from one lens ($BEFORE, then $(gallery))"; exit 1; }
 adb shell run-as $P cat files/report.txt | grep -q 'one lens: .*saved \[true, false\]' || { echo "Missing: a whole one-lens recording"; adb shell run-as $P cat files/report.txt | tail -5; exit 1; }
+adb shell run-as $P cat files/report.txt | grep -q 'filming on, to 20 s' || { echo "Missing: the button for 5 seconds more"; exit 1; }
+adb pull "/sdcard/DCIM/Single Take/$(adb shell ls -t "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -m1 'original.mp4')" tryout/more.mp4 >/dev/null
+D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 tryout/more.mp4); python3 -c "import sys; sys.exit(not 18 < $D < 22)" || { echo "Missing: a recording of 20 seconds ($D s)"; exit 1; }
 # A phone that gets too hot stops filming by itself and keeps what it has.
 BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
 tap Record || { echo "Missing: the record button (heat)"; exit 1; }
