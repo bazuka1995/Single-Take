@@ -200,11 +200,12 @@ function ownMove(a, b, TH = Math.max(5, 16 * Math.min(contrast(a), contrast(b)))
       if (n < 120) continue; const c = s / n + 0.004 * (Math.abs(u) + Math.abs(v)); if (c < best) { best = c; dx = u; dy = v; }
     } }
   // Then the exact shift, turn, zoom, slant and light, ignoring whatever doesn't fit. Without the slant, edges all over a still street count as moving when the camera turns.
+  // A turn always shifts the picture too. If nothing shifted, the slant would only bend towards whatever small thing moves, which then counts for less.
   let p = [dx, 0, 0, dy, 0, 0, 1, off, 0, 0]; // q = p8*x' + p9*y'; X = x + p0 + p1*x' + p2*y' + q*x'; Y = y + p3 + p4*x' + p5*y' + q*y'
   const at = (I, X, Y) => { const i = X | 0, j = Y | 0, f = X - i, g = Y - j, k = j * w + i; return (I[k] * (1 - f) + I[k + 1] * f) * (1 - g) + (I[k + w] * (1 - f) + I[k + w + 1] * f) * g; };
   const pos = (x, y) => { const u = (x - w / 2) / w, v = (y - h / 2) / w, q = p[8] * u + p[9] * v; return [x + p[0] + p[1] * u + p[2] * v + q * u, y + p[3] + p[4] * u + p[5] * v + q * v, u, v]; };
   for (let it = 0; it < 12; it++) {
-    const N = 10, M = Array.from({ length: N }, () => new Float64Array(N + 1)), J = new Float64Array(N), k2 = (it < 4 ? 30 : 12) ** 2;
+    const N = dx || dy ? 10 : 8, M = Array.from({ length: N }, () => new Float64Array(N + 1)), J = new Float64Array(N), k2 = (it < 4 ? 30 : 12) ** 2;
     for (let y = 2; y < h - 2; y += 2) for (let x = 2; x < w - 2; x += 2) {
       const [X, Y, u, v] = pos(x, y); if (X < 1 || Y < 1 || X >= w - 2 || Y >= h - 2) continue;
       const c = at(A, X, Y), gx = (at(A, X + 1, Y) - at(A, X - 1, Y)) / 2, gy = (at(A, X, Y + 1) - at(A, X, Y - 1)) / 2, e = B[y * w + x] - p[6] * c - p[7], W = 1 / (1 + e * e / k2) ** 2;
@@ -213,7 +214,7 @@ function ownMove(a, b, TH = Math.max(5, 16 * Math.min(contrast(a), contrast(b)))
     }
     for (let i = 0; i < N; i++) { for (let j = 0; j < i; j++) M[i][j] = M[j][i]; M[i][i] = M[i][i] * 1.001 + 50; }
     for (let i = 0; i < N; i++) for (let r = 0; r < N; r++) if (r !== i) { const f = M[r][i] / M[i][i]; for (let c = i; c <= N; c++) M[r][c] -= f * M[i][c]; }
-    const d = M.map((m, i) => m[N] / m[i]); d[6] /= 100; p = p.map((v, i) => v + d[i]);
+    const d = M.map((m, i) => m[N] / m[i]); d[6] /= 100; p = p.map((v, i) => v + (d[i] || 0));
     if (Math.abs(d[0]) + Math.abs(d[3]) < 0.01) break;
   }
   // What's left moved by itself. A pixel only counts if it is unlike everything right beside where it came from, both ways round.
@@ -221,7 +222,10 @@ function ownMove(a, b, TH = Math.max(5, 16 * Math.min(contrast(a), contrast(b)))
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [X, Y] = pos(x, y); if (X >= 0 && Y >= 0 && X < w - 1 && Y < h - 1) G[y * w + x] = p[6] * at(A, X, Y) + p[7]; }
   const out = (v, I, k) => { let lo = 1e9, hi = -1e9; for (const o of [-w - 1, -w, -w + 1, -1, 0, 1, w - 1, w, w + 1]) { const q = I[k + o]; if (q < lo) lo = q; if (q > hi) hi = q; } return v < lo - TH || v > hi + TH; };
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const k = y * w + x; if (G[k] !== G[k]) continue; n++; if (Math.abs(G[k] - B[k]) > TH && out(B[k], G, k) && out(G[k], B, k)) own++; }
-  return n > w * h * 0.35 ? own / n : 0;
+  // If hardly anything fits and the best shift is a far one, the two frames have nothing in common, as after a very fast swing, and that says nothing.
+  // Something big close to a camera that's held in place, a bus going by, doesn't fit either, but then the rest shows that the camera stayed.
+  const lost = own > 0.15 * n && Math.hypot(p[0], p[3]) > 0.05 * w && compare(a, b).amount >= 0.09;
+  return n > w * h * 0.35 && !lost ? own / n : 0;
 }
 
 /**
@@ -300,10 +304,9 @@ export async function analyse(src, tick = () => {}) {
 const MOVED = 0.001;
 /**
  * Whether something moves by itself. Walking along with the phone makes near things pass far ones, which looks a little like that, but
- * then nearly the whole picture changes by 10% or more, against 8% for a shaky hand. In such a sweep, more has to move to count. If hardly
- * anything fits, the two frames have nothing in common, as with a covered lens or a very fast swing, and that says nothing.
+ * then nearly the whole picture changes by 10% or more, against 8% for a shaky hand. In such a sweep, more has to move to count.
  */
-const isMoving = f => f.own > MOVED && (f.move.amount < 0.09 || f.own > 0.1 * f.move.amount && f.own < 0.15);
+const isMoving = f => f.own > MOVED && (f.move.amount < 0.09 || f.own > 0.1 * f.move.amount);
 /** Finders can take a whole picture of a floor or a wall for a wild animal, so something that fills the picture only counts if it's likely. */
 const isAlive = o => LIVELY.has(o.label) && o.score > 0.45 && (o.w * o.h < 0.8 || ['person', 'cat', 'dog', 'bird'].includes(o.label));
 /** Whether there's someone to look at: a face, a person or an animal. */
@@ -852,13 +855,20 @@ async function highlights(src, A, longest, shots, tune, W, size = 'usual') {
       if (still) { for (let i = 0; i < p.n; i++) { show(still, i); yield p.at + i / fps; } still.close(); continue; }
       let i = 0;
       const times = (to, end, at) => Array.from({ length: to - i }, (_, k) => Math.min(at(p.a + (i + k) / fps), end - 0.001));
-      /** The frames from `i` up to `to`, each at its own time. Not one that comes right after another or right before a cut. */
+      /**
+       * The frames from `i` up to `to`, each at its own time. Not one that comes right after another or right before a cut. While the video has no new
+       * ones, as when nothing changes in a recording of a screen, the last is shown again: the transition and the push in go on.
+       */
       const own = async function* (from, V, to, at, wide) {
-        const first = at(p.a), every = V.fps > 45 ? 2 : 1, begin = i; let k = 0, last = -1;
+        const first = at(p.a), least = V.fps > 45 ? 0.8 : 0.3, begin = i; let last = begin - 1, held = null;
+        const put = j => { last = j; show(held, j, wide); i = Math.min(to, j + 1); return p.at + j / fps; };
+        const hold = function* (until) { while (held && until - last > 1.9) yield put(last + 1); };
         for await (const g of from.canvases(first + begin / fps, Math.min(V.end, first + to / fps))) {
-          const j = Math.max(begin, (g.timestamp - first) * fps); if (k++ % every || j - last < 0.3 || to - j < 0.3) continue;
-          last = j; show(g.canvas, j, wide); i = Math.min(to, j + 1); yield p.at + j / fps;
+          const j = Math.max(begin, (g.timestamp - first) * fps); yield* hold(j);
+          held = g.canvas; if (j - last >= least && to - j >= 0.3) yield put(j);
         }
+        // Where the wide video ends, the normal one takes over.
+        if (!wide) yield* hold(to);
       };
       // If the wide video stops working, the normal one takes over.
       if (p.wide) try {

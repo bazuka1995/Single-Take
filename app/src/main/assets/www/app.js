@@ -894,7 +894,9 @@ $('again').onclick = async () => {
   if (open?.t !== t || t.items[open.i] !== it) return;
   // The first version, or one made without music, says so. One from before this could be chosen doesn't.
   const had = { tune: it.tune, size: it.size || 'usual' };
-  const first = off.has('music') && had.tune !== '' ? '' : OTHER[had.tune] || 'playful', tune = [first, ...Object.keys(TUNES)].find(k => !isThere(t, k, had.size)) ?? first;
+  // Not one that's there already, at the length it would get with that tune: see drawVersion.
+  const sizeFor = tune => !moments || lengths(moments, tune, bests(t).length)[had.size] != null ? had.size : 'usual';
+  const first = off.has('music') && had.tune !== '' ? '' : OTHER[had.tune] || 'playful', tune = [first, ...Object.keys(TUNES)].find(k => !isThere(t, k, sizeFor(k))) ?? first;
   choice = { t, had, moments, after: it.name, size: had.size, tune };
   drawVersion(); quiet(); $('version').showModal();
 };

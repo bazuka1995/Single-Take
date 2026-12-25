@@ -120,7 +120,9 @@ Not tested anywhere, so suspect these first:
   used to count. Such a take gets one or two photos and the fast forward, or three, a black and white one and the reverse if it looks around
   (`around`), much like Samsung's. The setting `calm` turns that off.
 - **`ownMove` takes out the slant a turning lens gives too** (Dec 2026), or edges all over a still street count as moving, most of all through the wide lens: 3 to 6 s in
-  10 s of a still place, now under 0.2. In a sweep, more than 15% moving by itself means that nothing fitted (a covered lens, a very fast swing), so it counts as nothing.
+  10 s of a still place, now under 0.2. If over 15% moves by itself and the
+  best shift is over a twentieth of the width, nothing fitted (a very fast swing), so it counts as nothing. By the share alone, a bus going by close to a phone held in place lost its film.
+  Without any shift there's no slant either, or it bends towards a small ball on plain ground.
 - **`alike` lines frames up before comparing**, as shake made every frame of a still room look different. A smile, a blink or a person who
   has walked on makes a different photo. A still scene can give just one. `tools/test_pick.mjs` covers this and `isCalm`.
 - **`alike` is looser for a place with nobody in it** (`isPlace`), 2.5 times, if the camera moved 1 to 3 cells: exposure and near things made
@@ -155,6 +157,7 @@ Not tested anywhere, so suspect these first:
   take each time the home screen is drawn. Older takes have none: they're analysed again, once. The best shots come from the take as it is now.
 - **`playful` music is only for other versions**: `styleFor` never picks it. Its `hop` branch in `compose` leaves the other tunes as they were.
 - **Highlights of a video at 22 to 29 or 31 to 58 fps keep each frame's own time** (`loose`). Fitted to 30, the two-lens camera's 28 showed one frame in 14 twice: a halt every half second.
+  Above 45, frames are left out by time, not by count, as 60 can fall to 30 halfway. Where a video has no new frames for a while (a recording of a screen), the last is drawn again.
 - **Without music, a moment's sound goes on under the photo after it**, as it was dead silent there. If the next moment follows directly, that second is heard twice.
 - **The wide lens is only used if it shows something** (`isCovered`): a finger over it opened the film on 2 s of black.
 - **`lively` is 900/7 beats a minute** and every other tune fits whole frames too, or the cuts slip off the beat. In `hit` the volume starts at 0: otherwise the sample before a hit

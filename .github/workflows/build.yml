@@ -38,7 +38,7 @@ jobs:
       - name: Get a test video (Intel sample videos, CC BY 4.0)
         run: |
           for i in 1 2 3; do sudo timeout 60 apt-get update -q; sudo timeout 180 apt-get install -y -q ffmpeg && break; done; ffmpeg -version | head -1
-          curl -fsSL -o in.mp4 https://github.com/intel-iot-devkit/sample-videos/raw/master/face-demographics-walking-and-pause.mp4
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o in.mp4 https://github.com/intel-iot-devkit/sample-videos/raw/master/face-demographics-walking-and-pause.mp4
           ffmpeg -v error -y -ss 57 -i in.mp4 -t 5.5 -vf scale=1280:-2 -c:v libx264 -c:a aac test.mp4
       - name: Allow the emulator to use KVM
         run: |

@@ -54,7 +54,20 @@ for (const [name, yaw, tilt] of [['sideways', 0.07, 0], ['up', 0, 0.05], ['both'
   is('and something crosses it: ' + name, isCalm(film(18, i => turned(i * yaw, i % 6 * tilt - 0.1, [i * yaw + 0.05 * i - 0.4, 0])), step), false);
 }
 const pocket = film(18, i => frame(i * 997 % 4001, i * 613 % 3001, i % 3 * 0.7));
-is('a phone taken out of a pocket: nothing fits', pocket.filter(f => f.own > 0.15 && f.move.amount > 0.09).length > 9, true); is('so that is nothing', isCalm(pocket, step), true);
+is('a phone taken out of a pocket: nothing fits, so that is nothing', isCalm(pocket, step), true);
+/** Held in place, but for a little shake, while something as high as most of the picture goes by in a second and a half. */
+const bus = film(30, i => {
+  const f = frame(0.6 * Math.sin(i * 1.3), 0.5 * Math.cos(i * 1.7)), { l } = f.m, at = -230 + (i - 9) * 47; let sum = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = x - at; if (y > 6 && y < 104 && u >= 0 && u < 230) l[y * W + x] = y > 20 && y < 50 && u % 26 > 3 ? 35 : y > 58 && y < 65 ? 90 : 225; sum += l[y * W + x]; }
+  f.m.mean = sum / l.length; return f;
+});
+is('a bus goes by close to a phone held in place: it does change most of the picture', bus.filter(f => f.own > 0.15 && f.move.amount > 0.09).length > 4, true); is('and that is something', isCalm(bus, step), false);
+/** Held still over plain ground with a few marks far away, and a small ball that rolls for two seconds. */
+const ground = i => {
+  const l = new Float32Array(W * H), at = 10 + 3 * (i - 9); let sum = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = 130 + 0.1 * x; if (y < 30) v += (x >> 3) % 2 * 60; if (i >= 9 && i < 21) { const k = Math.min(1, Math.max(0, 3 - Math.hypot(x - at, y - 80))); v = v * (1 - k) + 40 * k; } sum += l[y * W + x] = v; }
+  return { m: { l, w: W, h: H, mean: sum / l.length }, faces: [], objects: [] };
+};
+is('a small ball rolls over plain ground', isCalm(film(30, ground), step), false);
 is('someone far back for a moment', isCalm(film(72, i => ({ ...frame(0, 0), objects: i > 30 && i < 37 ? person(0.5).objects : [] })), step), true);
 is('a sleeping baby for two seconds', isCalm(film(180, i => i > 60 && i < 73 ? withFace(face(0, 0)) : frame(0, 0)).map(f => ({ ...f, own: 0 })), step), false);
 const passing = o => film(72, i => ({ ...frame(0, 0), objects: i > 30 && i < 40 ? [{ x: 0.2, y: 0.3, w: 0.5, h: 0.5, ...o }] : [] }));
