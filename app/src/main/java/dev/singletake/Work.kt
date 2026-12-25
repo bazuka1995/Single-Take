@@ -60,6 +60,7 @@ class Work : Service() {
     companion object {
         private const val RUNNING = 1
         private const val READY = 2
+        private const val FAILED = 3
         private var running: Work? = null
         private var text = ""
         private var percent = -1
@@ -69,7 +70,7 @@ class Work : Service() {
         fun start(c: Context) {
             if (running != null) return
             percent = -1; text = "Copying your video"
-            c.getSystemService(NotificationManager::class.java).cancel(READY)
+            c.getSystemService(NotificationManager::class.java).run { cancel(READY); cancel(FAILED) }
             // Not startForegroundService, which crashes the app if the work ends before the service has started.
             runCatching { c.startService(Intent(c, Work::class.java)) }.onFailure { Log.w("SingleTake", "background", it) }
         }
@@ -89,7 +90,7 @@ class Work : Service() {
             show(c, RUNNING, running(c))
         }
 
-        /** Says how a take ended, for someone who has left the app. Tapping it opens that take. [thumb] is the small picture of what's ready. */
+        /** Says how a take ended, for someone who has left the app. Tapping it opens that take. [thumb] is the small picture of what's ready, or null if nothing is. */
         fun ended(c: Context, id: String, title: String, thumb: File? = null) {
             fun words() = base(c, "ready", "Finished takes", NotificationManager.IMPORTANCE_DEFAULT, id).setContentTitle(title).setAutoCancel(true)
             val note = words()
@@ -98,10 +99,10 @@ class Work : Service() {
                     // On a locked phone that hides what's private, there are only the words.
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(words().build())
             }
-            show(c, READY, note.build())
+            show(c, if (thumb == null) FAILED else READY, note.build())
         }
 
-        /** The app is on screen, so what it said there is old news, and the picture may be of a take that's deleted next. */
+        /** The app is on screen, so what's ready can be seen there, and the picture may be of a take that's deleted next. What failed stays: nothing else may say so. */
         fun seen(c: Context) = c.getSystemService(NotificationManager::class.java).cancel(READY)
 
         /** An upright picture with room beside it, or Android would only show its middle, without heads. */
@@ -122,7 +123,7 @@ class Work : Service() {
             c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel, name, importance))
             val intent = Intent(c, MainActivity::class.java).putExtra("open", open)
             return NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_notify).setColor(c.getColor(R.color.notify))
-                .setContentIntent(PendingIntent.getActivity(c, if (open == null) 0 else 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setContentIntent(PendingIntent.getActivity(c, open.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         }
     }
 }

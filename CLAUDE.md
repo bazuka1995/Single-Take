@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (25 Dec 2026, release v0.1.45)
+## State (25 Dec 2026, release v0.1.48)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -160,8 +160,8 @@ Not tested anywhere, so suspect these first:
 - **Saved doesn't mean still there**: the person may have deleted the gallery's copy. `Takes.gone` looks by name in every folder, so an edited or moved copy counts; it's for offering to save again (`askAgain`) and
   for what a question before deleting says (`nowSaved`). `Takes.inGallery` stays the strict one, for removing. The buttons still go by `saved`. A second copy leaves out the recordings, as they're big.
 - **The original has its own controls** (`bar` in `app.js`), as the browser's darkened the picture a moment is chosen from. Its frames (`reel` in `trim.js`) are only read when it's shown and nothing is being made. `open.at` is where it was left.
-- **`at` of a photo in `take.json`** is its moment on the original's own clock, for *Other frames*. Best shots and kept frames have it, not those from before v0.1.45. The button is on one line with the name, so the picture doesn't change size.
-- **The picture in the notification is the thumbnail**, whole: Android shows only the middle of an upright one, hence `whole` in `Work.kt`. On a locked phone that hides private things there are only words. Opening the app takes the notification away.
+- **`at` of a photo in `take.json`** is its moment on the original's own clock, for *Other frames*. Best shots and kept frames have it, not those from before v0.1.48. The button is on one line with the name, so the picture doesn't change size.
+- **The picture in the notification is the thumbnail**, whole: Android shows only the middle of an upright one, hence `whole` in `Work.kt`. On a locked phone that hides private things there are only words. Opening the app takes the notification away, except one saying that something failed: a video that couldn't be used leaves nothing else to see.
 - **A closer look at a photo is a transform** on the picture that's already there (`closer`), so it takes no more memory. Anything that shows another item, take or size must put it back, or swiping stays off. `tools/test_look.py` covers it.
 - **Upright takes unfolded have the picture beside the rest** (`tall`), as people mostly film upright and it filled a third of the screen. It goes by the best shot, not the item in view, or the screen would jump while swiping.
 - ***+5 s* never goes past 60 s** (`canLonger`): that's the most that was looked at for heat and memory. The person asked for 5 rather than 15. The space is checked again for the whole length.

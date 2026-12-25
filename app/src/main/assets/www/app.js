@@ -746,8 +746,9 @@ $('free').onclick = async () => { if (freeing) return; freeing = true; try { awa
 const step = by => { const v = playing(); if (v) { v.pause(); v.currentTime = Math.max(0, v.currentTime + by / 30); } };
 $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 /** The take a frame is being added to. */
-/** To where a photo is from in the original, to look for a better one just before or after. A hair later than the frame's own time, or the browser may show the one before. */
-$('others').onclick = () => { const { t, i } = open; open.at = { time: t.items[i].at + 0.001, stood: true }; goTo(t.items.indexOf(originalOf(t))); };
+/** To where a photo is from in the original, to look for a better one just before or after. A hair later than the frame's own time, or the browser may show the one before.
+ * A second tap right after it does nothing, as Boomerang is in its place by then. */
+$('others').onclick = () => { const { t, i } = open, row = $('acts').style; row.pointerEvents = 'none'; setTimeout(() => { row.pointerEvents = ''; }, 500); open.at = { time: t.items[i].at + 0.001, stood: true }; goTo(t.items.indexOf(originalOf(t))); };
 let keeping = '';
 $('grab').onclick = async () => {
   const v = playing(), { t } = open, at = open.i; if (!v) return;
