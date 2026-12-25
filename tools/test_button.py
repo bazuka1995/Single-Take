@@ -36,7 +36,7 @@ with sync_playwright() as p:
             touch('End'); check(t+' a quick swipe works too',opened(),['phone'])
             touch('Start',y); pg.wait_for_timeout(500); touch('Move',y-90); touch('Move',y); touch('End'); check(t+' back down opens nothing',opened(),[]); check(t+' bubble stays to be tapped',shown(),True)
             pg.locator('#phone').tap(); check(t+' tapping the bubble opens only that',[opened(),pg.locator('#home').is_visible()],[['phone'],True])
-            touch('Start',y); pg.wait_for_timeout(500); touch('End'); pg.wait_for_timeout(100); pg.touchscreen.tap(w/2,h/3); check(t+' a tap elsewhere puts it away',[shown(),opened()],[False,[]])
+            touch('Start',y); pg.wait_for_timeout(500); touch('End'); pg.wait_for_timeout(100); pg.locator('#name').tap(); check(t+' a tap elsewhere puts it away',[shown(),opened(),pg.locator('#home').is_visible()],[False,[],True])
             touch('Start',y); pg.wait_for_timeout(500); touch('End'); pg.wait_for_timeout(100); check(t+' so does going back',[pg.evaluate('goBack()'),shown()],[True,False])
             touch('Start',y); pg.wait_for_timeout(500); touch('Cancel'); pg.wait_for_timeout(120); check(t+' an interrupted hold',[shown(),opened()],[False,[]])
             pg.focus('#record'); pg.keyboard.press('Enter'); check(t+' keyboard',opened(),['both'])

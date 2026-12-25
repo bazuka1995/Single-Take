@@ -72,7 +72,7 @@ let answer = null;
 function confirm(text, no, yes) {
   const d = $('ask'), [n, y] = d.querySelectorAll('button');
   answer?.(null);
-  d.querySelector('p').textContent = text; n.textContent = no; y.textContent = yes;
+  d.querySelector('p').textContent = text; n.textContent = no; y.textContent = yes; y.classList.toggle('bad', yes === 'Delete');
   if (!d.open) d.showModal();
   return new Promise(ok => { answer = v => { answer = null; if (d.open && v !== null) d.close(); ok(v); }; });
 }
@@ -95,25 +95,35 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l12 7-12 7z"/></svg>', CROWN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.500h18l1-11-5.500 4L12 4.500 7.500 11.500 2 7.500z"/></svg>', STAR = '<svg class="fav" viewBox="0 0 24 24" role="img" aria-label="Favourite"><path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"/></svg>';
 const when = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 /** What a take is called: the name the person gave it, or else `title`, the automatic one. */
+const DAY = 864e5;
+/** The heading a take goes under on the home screen. */
+function under(t) {
+  if (t.star) return 'Favourites';
+  const now = new Date(), d = new Date(t.created), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / DAY);
+  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { month: 'long', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+}
 const called = t => t.name || t.title || when(t.created);
 function drawHome() {
   const busy = new Set([job?.id, ...queue.map(t => t.id)]), takes = list().filter(t => !busy.has(t.id) && t.items.length).sort((a, b) => !!b.star - !!a.star);
   showNow();
   $('empty').hidden = takes.length > 0 || !!job || opening > 0;
-  $('takes').replaceChildren(...takes.map(t => {
+  let last = ''; const several = new Set(takes.map(under)).size > 1;
+  $('takes').replaceChildren(...takes.flatMap(t => {
     const b = el('button', 'take', `<span class="stack"><img alt="">${t.star ? STAR : ''}</span><b></b><small></small>`);
     const face = t.items.find(i => i.best) || t.items.find(i => i.thumb); if (face) b.querySelector('img').src = url(t.id, face.thumb);
     b.querySelector('b').textContent = called(t);
-    b.querySelector('small').textContent = (t.done === false ? 'Not finished' : `${t.items.length} item${t.items.length === 1 ? '' : 's'}`) + (t.name || t.title ? ' · ' + when(t.created) : '');
+    b.querySelector('small').textContent = (t.done === false ? 'Not finished' : `${t.items.length} item${t.items.length === 1 ? '' : 's'}`) + (t.name || t.title ? ' · ' + new Date(t.created).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
     b.dataset.id = t.id;
     hold(b, () => { if (screen !== 'home') return; App.buzz(); toggle(t.id); });
     // Read again, as Free up space may have changed it since this was drawn.
-    b.onclick = () => ticked ? toggle(t.id) : openTake(list().find(x => x.id === t.id) || t); return b;
+    b.onclick = () => ticked ? toggle(t.id) : openTake(list().find(x => x.id === t.id) || t);
+    const h = under(t); if (!several || h === last) return [b];
+    last = h; const head = el('h2', 'day'); head.textContent = h; return [head, b];
   }));
   // Drawn again while choosing: what's ticked stays ticked, unless it's gone.
   tick(ticked && takes.length ? takes.map(t => t.id).filter(id => ticked.has(id)) : null);
 }
-const tiles = () => [...$('takes').children];
+const tiles = () => [...$('takes').querySelectorAll('.take')];
 /** Ticks exactly these takes, or stops choosing. */
 function tick(ids) {
   ticked = ids && new Set(ids); const on = !!ticked, n = ticked?.size;
@@ -153,11 +163,15 @@ $('record').oncontextmenu = e => e.preventDefault();
 $('phone').onclick = openPhone; $('phone').ontouchend = e => { e.preventDefault(); openPhone(); };
 addEventListener('resize', () => bubble(false)); // Folded or turned, the button is elsewhere.
 addEventListener('pointerdown', e => { if (!$('phone').hidden && !e.target.closest('#phone')) bubble(false); }, true);
-const KINDS = [['wide', 'Wide-angle views'], ['crop', 'Smart crops'], ['filter', 'Looks'], ['collage', 'Collage'], ['highlight', 'Highlights'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang'], ['reverse', 'Reverse'], ['slow', 'Slow motion'], ['fast', 'Fast forward'], ['calm', 'Make less if little happens']];
+const KINDS = [['', 'Photos', 'Best shots are always made.'], ['wide', 'Wide-angle views', 'From recordings with both lenses'], ['crop', 'Smart crops', 'Closer in on faces, pets and things'], ['filter', 'Looks', 'Black and white and other styles'], ['collage', 'Collage', 'Several shots in one picture'],
+  ['', 'Clips'], ['highlight', 'Highlights', 'The best moments, cut together'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang', 'A short moment, back and forth'], ['reverse', 'Reverse', 'The liveliest few seconds, backwards'], ['slow', 'Slow motion'], ['fast', 'Fast forward', 'All of it, slowing down for the best moment'],
+  ['', 'When little happens'], ['calm', 'Make less', 'Fewer photos, and no highlights']];
 /** The kinds that are switched off. */
 const off = new Set((() => { try { return JSON.parse(localStorage.off || '[]'); } catch { return []; } })());
-$('kinds').append(...KINDS.map(([k, name]) => {
-  const l = el('label'), i = el('input'); i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.id = 'k-' + k; i.checked = !off.has(k); l.append(name, i);
+$('kinds').append(...KINDS.flatMap(([k, name, about]) => {
+  const p = el('p'); p.textContent = about || '';
+  if (!k) { const h = el('h3'); h.textContent = name; return about ? [h, p] : [h]; }
+  const l = el('label'), i = el('input'), n = el('span'); n.textContent = name; i.type = 'checkbox'; i.setAttribute('role', 'switch'); i.id = 'k-' + k; i.checked = !off.has(k); i.setAttribute('aria-label', name); if (about) { n.append(p); p.id = 'about-' + k; i.setAttribute('aria-describedby', p.id); } l.append(n, i);
   i.onchange = () => { i.checked ? off.delete(k) : off.add(k); try { localStorage.off = JSON.stringify([...off]); } catch {} follows(); };
   return l;
 }));
@@ -415,7 +429,31 @@ function showBy() {
   const { t, i } = open;
   const who = !t.items[i]?.best ? '' : asking === t.id ? 'Asking Gemini Nano for its favourite' : t.nano ? 'Chosen by Gemini Nano'
     : t.later ? 'Gemini Nano hasn’t looked at these yet' : t.nanoSays ? 'Gemini Nano didn’t help: ' + t.nanoSays : '';
+  if (t.items[i]?.kind === 'original') { $('by').textContent = 'Make from this moment'; return; }
   $('by').textContent = [who, t.items[i]?.best && t.calm ? 'Little happened, so there’s less this time' : ''].filter(Boolean).join('. ');
+}
+const GROUPS = { best: 'Photos', wide: 'Photos', crop: 'Photos', filter: 'Looks', collage: 'Looks', kept: 'Kept', original: 'Original' }, groupOf = it => GROUPS[it.kind] || (it.type === 'video' ? 'Clips' : 'Photos');
+/** The kinds of items above the strip. A tap goes to the first of a kind; while choosing, it ticks all of them. */
+function drawGroups() {
+  const { t, i } = open, box = $('groups'), names = ['Photos', 'Looks', 'Clips', 'Kept', 'Original'].filter(n => t.items.some(it => groupOf(it) === n)), of = n => t.items.filter(it => groupOf(it) === n);
+  // Only made again if there's another kind, or focus would be lost.
+  if ([...box.children].map(b => b.textContent).join() !== names.join()) box.replaceChildren(...names.map(n => {
+    const b = el('button'); b.textContent = n;
+    b.onclick = () => { const all = open.t.items.filter(it => groupOf(it) === n); if (!picked) return goTo(open.t.items.indexOf(all[0])); pick(all.every(x => picked.includes(x)) ? picked.filter(x => !all.includes(x)) : [...new Set([...picked, ...all])]); }; return b;
+  }));
+  box.hidden = names.length < 2;
+  for (const b of box.children) {
+    const n = b.textContent, on = picked ? of(n).every(x => picked.includes(x)) : t.items[i] && groupOf(t.items[i]) === n;
+    b.removeAttribute(picked ? 'aria-current' : 'aria-pressed'); b.setAttribute(picked ? 'aria-pressed' : 'aria-current', on); b.setAttribute('aria-label', picked ? `All ${n.toLowerCase()}` : `${n}, ${of(n).length}`);
+    if (on && !picked) box.scrollTo({ left: b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2 });
+  }
+  [...$('film').children].forEach((c, k) => c.classList.toggle('first', k > 0 && !!t.items[k] && groupOf(t.items[k]) !== groupOf(t.items[k - 1])));
+}
+/** What's in the gallery already says so. */
+function drawSaved() {
+  const all = open && !picked && !unsaved(open.t).length; $('saveAll').classList.toggle('main', !all); $('saveAll').classList.toggle('soft', all);
+  if (!open || picked) return;
+  const it = open.t.items[open.i]; $('save').textContent = it && !unsaved(open.t).includes(it) ? 'Saved' : 'Save'; $('saveAll').textContent = all ? 'All saved' : 'Save all';
 }
 const goTo = i => $('pager').scrollTo({ left: i * $('pager').clientWidth, behavior: Math.abs(i - open.i) > 2 ? 'instant' : 'smooth' });
 function filmCell(t, it) {
@@ -436,7 +474,7 @@ function turn(i) {
   if (!open || i === open.i || !open.t.items[i]) return;
   open.i = i; const { t } = open, pages = $('pager').children;
   $('label').textContent = t.items[i].title; $('keep').hidden = t.items[i].kind !== 'original';
-  showBy(); offer();
+  showBy(); offer(); drawGroups(); drawSaved();
   [...$('film').children].forEach((c, k) => c.setAttribute('aria-current', k === i));
   $('film').children[i].scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   t.items.forEach((it, k) => Math.abs(k - i) <= 1 ? fill(pages[k], t, it) : empty(pages[k]));
@@ -445,14 +483,17 @@ function turn(i) {
 const clearPager = () => { [...$('pager').children].forEach(empty); $('pager').replaceChildren(); };
 $('finish').onclick = () => { const { t } = open; show('home'); add(t); };
 $('change').onclick = () => { if (keeping || saving.has(open.t.id)) return toast('Still saving. Try again in a moment.'); if (job || extra || queue.length) return toast('You can trim it once nothing is being made'); add({ ...open.t, one: 'again' }); };
+let fills = 0;
 function empty(p) { if (p.dataset.src) URL.revokeObjectURL(p.dataset.src); p.dataset.src = ''; p.dataset.on = ''; p.replaceChildren(); }
 async function fill(p, t, it) {
-  if (p.dataset.on) return; p.dataset.on = 1;
-  if (it.type === 'photo') { const i = el('img'); i.alt = it.title; i.src = url(t.id, it.name); return p.replaceChildren(i); }
+  if (p.dataset.on) return; const mine = p.dataset.on = String(++fills), gone = () => p.dataset.on !== mine || !p.isConnected, shape = (w, h) => { if (w && h && !gone()) p.style.setProperty('--ar', w / h); };
+  // Its small picture is there at once, in the right shape, until the real thing has loaded.
+  if (it.thumb) { const s = el('img'); s.alt = ''; s.onload = () => shape(s.naturalWidth, s.naturalHeight); s.src = url(t.id, it.thumb); p.replaceChildren(s); }
+  if (it.type === 'photo') { const i = el('img'); i.alt = it.title; i.src = url(t.id, it.name); await i.decode().catch(() => {}); if (gone()) return; shape(i.naturalWidth, i.naturalHeight); return p.replaceChildren(i); }
   // Loaded whole, because Android can't serve part of a file to a page's video player.
   const src = URL.createObjectURL(await (await fetch(url(t.id, it.name))).blob());
-  if (!p.dataset.on || !p.isConnected) return URL.revokeObjectURL(src);
-  const v = el('video'); p.dataset.src = src; v.src = src; v.loop = it.kind !== 'original'; v.playsInline = true; v.controls = it.kind === 'original'; v.setAttribute('aria-label', it.title);
+  if (gone()) return URL.revokeObjectURL(src);
+  const v = el('video'); p.dataset.src = src; v.onloadedmetadata = () => shape(v.videoWidth, v.videoHeight); if (it.thumb) v.poster = url(t.id, it.thumb); v.src = src; v.loop = it.kind !== 'original'; v.playsInline = true; v.controls = it.kind === 'original'; v.setAttribute('aria-label', it.title);
   p.replaceChildren(v); if (open?.t.items[open.i] === it) play(v);
 }
 $('pager').onscroll = () => turn(Math.round($('pager').scrollLeft / $('pager').clientWidth));
@@ -472,11 +513,12 @@ function hold(c, then) {
 }
 function pick(items) {
   picked = items; const on = !!items, none = on && !items.length;
-  $('film').classList.toggle('picking', on); $('select').textContent = on ? 'Done' : 'Select'; $('bin').hidden = $('star').hidden = $('title').disabled = on;
-  $('saveAll').textContent = on ? 'Delete' : 'Save all'; for (const b of ['share', 'save', 'saveAll']) $(b).disabled = none; $('edit').disabled = on && items.length !== 1;
+  $('film').classList.toggle('picking', on); $('row').classList.toggle('picking', on); $('select').textContent = on ? 'Done' : 'Select'; $('bin').hidden = $('star').hidden = $('title').disabled = on;
+  $('saveAll').textContent = on ? 'Delete' : 'Save all'; $('saveAll').classList.toggle('bad', on); if (on) $('save').textContent = 'Save'; for (const b of ['share', 'save', 'saveAll']) $(b).disabled = none; $('edit').disabled = on && items.length !== 1;
   if (!open) return;
   [...$('film').children].forEach((c, k) => on ? c.setAttribute('aria-pressed', items.includes(open.t.items[k])) : c.removeAttribute('aria-pressed'));
   $('takeTitle').textContent = on ? `${items.length} selected` : called(open.t);
+  drawGroups(); drawSaved();
 }
 $('star').onclick = () => {
   const { t } = open, star = !t.star;
@@ -686,6 +728,7 @@ function slipIn(item, at, after) {
   if (at <= open.i) open.i++;
   pager.scrollLeft = open.i * pager.clientWidth;
   if (Math.abs(at - open.i) <= 1) fill(page, t, item);
+  drawGroups();
   if (here?.name === after && !picked && !answer && (here.kind !== 'original' || !v || v.paused)) goTo(at);
 }
 
@@ -741,6 +784,7 @@ async function save(items) {
   const names = (await ask('save', t.id, items.map(i => i.name).join(','), String(t.taken || t.created))).split(','); b.forEach(x => x.disabled = false); saving.delete(t.id);
   const done = items.filter(i => names.includes(i.name)), n = done.length; done.forEach(i => { i.saved = true; });
   if (n) put(t);
+  drawSaved();
   toast(n === items.length ? (n === 1 ? 'Saved to your gallery' : `Saved ${n} items to your gallery`) : n ? `Saved ${n} of ${items.length}. Your phone may be low on space.` : "Couldn't save. Your phone may be low on space.");
 }
 /** A video that came from the gallery is there already, and so is anything saved before. */

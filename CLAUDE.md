@@ -117,7 +117,7 @@ Not tested anywhere, so suspect these first:
 - **Very long videos are asked about first** (`longOk`): over 3 minutes or 700 MB. The limits are a guess, and go by the part that's chosen: opening the
   whole file is what the trim screen has just done. "Not now" keeps the video.
 - **Trimming cuts nothing**: `part: {from, to}` in `take.json` is in seconds on the video's own clock, which is also the page's `currentTime`, even if it
-  doesn't start at 0. `open` narrows `start` and `end` to it, so everything must read those. The wide video gets the same part less `shift`. *Keep this frame* has the whole video.
+  doesn't start at 0. `open` narrows `start` and `end` to it, so everything must read those. The wide video gets the same part less `shift`. *Photo* (under the original) has the whole video.
 - **Only one video chosen or shared by itself is trimmed first** (`one`, from `importVideo`; it's never in `take.json`). With nobody there, or a take being
   made (both need the video hardware), all of it is used and a message says so; one that arrives with nobody there mustn't wait its turn behind an open question, or the notification stays. Anything that shows another screen ends the trimming with `leaveTrim(null)`, and the take stays, not finished.
 - **`letGo` stops the notification while a question is open**, but not when it goes straight on: `Work.stop` followed at once by `Work.start` leaves no service.
