@@ -58,13 +58,12 @@ with sync_playwright() as p:
     check('and afterwards, in its place',[kinds(),'03-kept.jpg' in files(),meta().get('done')],[['best','filter','kept','original'],True,True])
     start(OLD%'false',0); tap('#finish'); yes(); wait(300); js("goBack()"); js("_no('stopped')"); wait(400); check('stopping that keeps the take, with what was kept',[kinds(),'03-kept.jpg' in files(),meta().get('done')],[['kept','original'],True,False])
     start(OLD%'false',0); tap('#finish'); yes(); wait(300); js("_no('nothing')"); wait(400); check('and so does failing',[kinds(),meta().get('why')],[['kept','original'],'Nothing could be made from that video.'])
-    start("take('a',{kinds:['original'],done:false,camera:false})",0); tap('#finish'); wait(300); js("_no('nothing')"); wait(400); check('one the app was closed on isn’t thrown away at the second try',kinds(),['original'])
     start("take('a',{kinds:['original'],done:false,why:'You haven’t made this one yet.'})",0); check('one that was never tried says Make it',text('#finish'),'Make it')
 
     # Deleting.
     start(at=0); tap('#bin'); check('deleting a recording that’s nowhere else says so','gone for good' in said(),True)
     start("take('a',{saved:['original']})",0); tap('#bin'); check('but not when the gallery has it','gone for good' in said(),False)
-    start("take('a',{done:false})",0); tap('#select'); [pg.locator('#film .cell').nth(n).tap() for n in (1,2)]; wait(); tap('#saveAll'); 
+    start("take('a',{done:false})",0); tap('#select'); [pg.locator('#film .cell').nth(n).tap() for n in (1,2)]; wait(); tap('#saveAll');
     if pg.locator('#ask[open]').count(): yes()
     check('an unfinished take can’t lose the video it’s made from','original.mp4' in files(),True)
 

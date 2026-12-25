@@ -493,7 +493,7 @@ $('finish').onclick = async () => {
   const { t } = open; if (keeping || saving.has(t.id)) return toast(STILL);
   if (t.items.some(i => i.kind !== 'original' && i.kind !== 'kept') && !await confirm('Make this again? The photos and clips here now are replaced. Anything you kept yourself stays.', 'Cancel', 'Make it again')) return;
   if (open?.t !== t || keeping || saving.has(t.id)) return;
-  t.why ||= CLOSED; show('home'); add(t);
+  show('home'); add(t);
 };
 $('change').onclick = () => { if (keeping || saving.has(open.t.id)) return toast(STILL); if (job || extra || queue.length) return toast('You can trim it once nothing is being made'); add({ ...open.t, one: 'again' }); };
 function empty(p) { if (p.dataset.src) URL.revokeObjectURL(p.dataset.src); p.dataset.src = ''; p.dataset.on = ''; p.replaceChildren(); }

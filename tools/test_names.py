@@ -96,7 +96,7 @@ with sync_playwright() as p:
     pg.evaluate("take(2);video(2);_go()"); wait(400); pg.evaluate('_judge()'); wait(700); check('made, with Nano’s title behind the name',marks(1)+[meta(1)['done']],['Mine',True,'Nano says',True]); check('nothing private is in the report',[n for n in pg.evaluate('_notes') if 'Mine' in n],[])
     pg.evaluate("_go('stopped')"); wait(500)
     start(V%'true'); into(1); rename('Mine'); tap('#finish'); wait(400); pg.reload(); pg.wait_for_function('window._ready'); wait(); check('closed while it was made: still there',[order(),marks(1)[0],meta(1)['done']],[['Mine'],'Mine',False])
-    into(1); tap('#finish'); wait(400); pg.evaluate("_go('stopped')"); wait(500); check('stopped',[marks(1)[0],meta(1)['why']],['Mine','You stopped this one.'])
+    into(1); tap('#finish'); check('it asks before replacing what was made',pg.locator('#ask[open]').count(),1); tap('#ask button >> nth=1'); wait(400); pg.evaluate("_go('stopped')"); wait(500); check('stopped',[marks(1)[0],meta(1)['why']],['Mine','You stopped this one.'])
     pg.evaluate("fromApp('crashed',{id:'t1'})"); wait(); check('too much for the phone',[title(),marks(1)[0],meta(1)['light']],['Mine','Mine',True])
     for how in ("rename('Mine')","tap('#star')",'0'):
         start(V%'false'); into(1); eval(how); pg.evaluate('_none=1'); tap('#finish'); wait(400); pg.evaluate("_go('no')"); wait(500); check(f'a chosen video that fails again {"goes" if how=="0" else "stays: "+how}',meta(1) is not None,how!='0')
