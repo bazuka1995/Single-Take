@@ -795,9 +795,10 @@ export function noteMoments(A, { start, end }) {
 /** What `noteMoments` wrote, as far as the highlights go. Gives null if it can't be used. */
 export function readMoments(text) {
   try {
-    const m = JSON.parse(text); if (m.v !== 1 || !m.frames.length || !(m.end > m.start)) return null;
+    const m = JSON.parse(text), start = Math.max(0, m.start), kept = m.frames.filter(([t]) => t >= 0); if (m.v !== 1 || !kept.length || !(m.end > start)) return null;
     beatOf(m.style);
-    return { ...m, frames: m.frames.map(([t, action, amount, x, y, w, h]) => ({ t, action, move: { amount, x: 0.5, y: 0.5 }, faces: [], objects: [], about: w == null ? null : { x, y, w, h } })) };
+    // Notes from before v0.1.44 may hold what another app had cut off, before 0. See `open`.
+    return { ...m, start, frames: kept.map(([t, action, amount, x, y, w, h]) => ({ t, action, move: { amount, x: 0.5, y: 0.5 }, faces: [], objects: [], about: w == null ? null : { x, y, w, h } })) };
   } catch { return null; }
 }
 

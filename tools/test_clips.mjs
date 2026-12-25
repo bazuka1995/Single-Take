@@ -49,6 +49,7 @@ for (const tune of Object.keys(TUNES)) {
   const dark = Array.from({ length: 60 }, (_, i) => ({ t: (i + 0.5) / 6, action: i < 12 ? 0.05 : 0.6, move: { amount: 0.03, x: 0.3, y: 0.6 }, faces: [], objects: [] }));
   const { parts } = E.cutPlan(dark, 10, 10, beatOf(tune), Array(3).fill(shot)); is(`${tune}: doesn't open on black`, parts.length > 1 && parts.every(p => p.shot || p.a > 1.5), JSON.stringify(parts.map(p => p.a)));
 }
+{ const old = E.readMoments('{"v":1,"frames":[[-1,0.9,0],[-0.5,0.9,0],[0.5,0.2,0],[1,0.2,0]],"start":-1.5,"end":2,"style":"calm"}'); is('old notes lose what was cut off', old.start === 0 && old.frames.length === 2 && old.frames[0].t === 0.5); }
 for (const text of ['', '{', '{}', 'null', '{"v":2,"frames":[[0,0,0]],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[[0,0,0]],"start":0,"end":9,"style":"waltz"}']) is('unusable notes give nothing: ' + text, E.readMoments(text) === null);
 is('no two tunes have the same beat', new Set(Object.keys(TUNES).map(beatOf)).size === Object.keys(TUNES).length); is('a take itself only gets the three it always had', [0, 0.03, 0.1].map(styleFor).join() === 'calm,bright,lively');
 console.log(`no longer version ${near.long} times, no shorter one ${near.short}, of ${films * 4}`); console.log(`${n - bad} of ${n} fine`); process.exit(bad ? 1 : 0);

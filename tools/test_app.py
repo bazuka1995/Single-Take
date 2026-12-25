@@ -60,6 +60,10 @@ with sync_playwright() as p:
     start(OLD%'false',0); tap('#finish'); yes(); wait(300); js("_no('nothing')"); wait(400); check('and so does failing',[kinds(),meta().get('why')],[['kept','original'],'Nothing could be made from that video.'])
     start("take('a',{kinds:['original'],done:false,why:'You haven’t made this one yet.'})",0); check('one that was never tried says Make it',text('#finish'),'Make it')
 
+    for end in ("_no('stopped')","_no('nothing')"):
+        start("take('a',{kinds:['original'],done:false,camera:false})",0); tap('#finish'); wait(300); js(end); wait(400); check('one that was on the home screen stays, however a second try ends: '+end,kinds(),['original'])
+    start(OLD%'true',0); tap('#change'); check('choosing another part asks the same',['are replaced' in said(),screen()],[True,'take']); no(); check('and does nothing without a yes',[screen(),len(files())],['take',4])
+
     # Deleting.
     start(at=0); tap('#bin'); check('deleting a recording that’s nowhere else says so','gone for good' in said(),True)
     start("take('a',{saved:['original']})",0); tap('#bin'); check('but not when the gallery has it','gone for good' in said(),False)
@@ -80,6 +84,9 @@ with sync_playwright() as p:
     tap('#select'); pg.locator('#film .cell').nth(0).tap(); wait(); tap('#share'); check('or the chosen ones, and Select begins with the one on screen',sorted(js("L.at(-1)").split(' ')[1].split(',')),['01-best.jpg','02-best.jpg'])
     start(at=0); tap('#saveAll'); js("_save('01-best.jpg')"); wait(); check('only what was saved is marked',[bool(i.get('saved')) for i in meta().get('items',[])],[True,False,False]); check('and it says so','Saved 1 of' in text('#toast'),True)
 
+    start("take('a',{saved:['best','original']})",0); check('the button says when all of it is saved',text('#saveAll'),'All saved'); see(2); tap('#slowHere'); see(0); js('_clip()'); wait(600); check('but not once there’s a new clip',text('#saveAll'),'Save all')
+    start("take('a',{camera:false})",2); check('a video from the gallery isn’t called saved while a tap would save it',text('#save'),'Save')
+
     # Opened again before something slow is done.
     start(at=2); tap('#grab'); js('goBack()'); js("fromApp('open',{id:'a'})"); wait(); js('_kept()'); wait(400); check('a frame kept meanwhile is in the list and on the screen',[kinds(),pg.locator('#film .cell').count()],[['best','best','kept','original'],4])
     tap('#saveAll'); js('_save()'); wait(); check('and still there after saving',[kinds(),all(i.get('saved') for i in meta().get('items',[]))],[['best','best','kept','original'],True])
@@ -98,8 +105,9 @@ with sync_playwright() as p:
     arrive((NEW%'true').replace("'new'","'n2'")+";fromApp('video',JSON.parse(F['n2/take.json']))"); js("_o.progress(.5,'Making a collage')"); check('the card says how many wait',text('#nowText').startswith('Making a collage · ') and text('#nowText').endswith(' more waiting'),True)
     start(at=2); tap('#slowHere'); js('goBack()'); wait(); js("App.remove('a')"); tap('#now'); check('the card of a deleted take opens nothing',screen(),'home')
     start(at=0); js('_slow=400'); cells=pg.locator('#film .cell'); [(cells.nth(n).tap(),wait(120)) for n in (2,0,2,0,2)]; wait(900); js('_slow=0;goBack()'); wait(600); check('going back and forth leaves no copies of the video behind',js('blobs'),0)
-    start("window._nano='ready';take('a',{later:true})"); js("_full=1;fromApp('shown',{})"); wait(900); check('Nano is asked once, also on a full phone',js("L.filter(x=>x==='nano').length")<=1,True)
+    start("window._nano='ready';const r=createImageBitmap;window.createImageBitmap=()=>r(new ImageData(9,9));take('a',{later:true});window._full=1"); wait(900); check('Nano is asked once, also on a full phone',js("L.filter(x=>x==='nano').length"),1)
     start(''); tap('#gear'); js("fromApp('problem',{text:'Your phone is out of space.'})"); wait(400); check('a message shows above the settings',js("(()=>{const r=document.querySelector('#toast').getBoundingClientRect();return document.querySelector('#toast').matches(':popover-open')&&r.height>20&&r.bottom<=innerHeight})()"),True)
     if S: pg.screenshot(path=f'{S}/message.png')
+    start(); tap('#gear'); js("fromApp('open',{id:'a'})"); wait(); check('a take opened from a notification isn’t hidden behind the settings',[screen(),seen('#opts')],['take',False])
     b.close()
 print('all fine' if not bad else f'{bad} failed'); sys.exit(bad>0)

@@ -99,7 +99,7 @@ with sync_playwright() as p:
     into(1); tap('#finish'); check('it asks before replacing what was made',pg.locator('#ask[open]').count(),1); tap('#ask button >> nth=1'); wait(400); pg.evaluate("_go('stopped')"); wait(500); check('stopped',[marks(1)[0],meta(1)['why']],['Mine','You stopped this one.'])
     pg.evaluate("fromApp('crashed',{id:'t1'})"); wait(); check('too much for the phone',[title(),marks(1)[0],meta(1)['light']],['Mine','Mine',True])
     for how in ("rename('Mine')","tap('#star')",'0'):
-        start(V%'false'); into(1); eval(how); pg.evaluate('_none=1'); tap('#finish'); wait(400); pg.evaluate("_go('no')"); wait(500); check(f'a chosen video that fails again {"goes" if how=="0" else "stays: "+how}',meta(1) is not None,how!='0')
+        start(V%'false'); into(1); eval(how); pg.evaluate('_none=1'); tap('#finish'); wait(400); pg.evaluate("_go('no')"); wait(500); check(f'a chosen video that fails again stays: {how}',meta(1) is not None,True)
     start(V%'true'+";take(3)"); into(3); pg.evaluate("take(5);video(5)"); wait(300); pg.evaluate('goBack()'); wait(); into(1); tap('#star'); tap('#finish'); check('in line',marks(1)[1],True); pg.evaluate('_go()'); wait(500); pg.evaluate('_go()'); wait(500); check('and once made',marks(1),[None,True,'Engine says'])
 
     LONG='Lily’s seventh birthday party in the garden with everyone'

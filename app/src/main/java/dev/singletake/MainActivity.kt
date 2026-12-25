@@ -260,7 +260,8 @@ class MainActivity : ComponentActivity() {
     /** [shiftUs] is how much later the wide video starts, for one made with two lenses. Null if that's not known. */
     private fun useRecording(file: File, shiftUs: Long? = null) = bringIn("mp4", file, shiftUs) { file.inputStream() }
 
-    private val missed = { name: String?, shiftUs: Long? -> filming = false; if (name == null) problem(LensActivity.FAILED) else useRecording(File(recordings, name), shiftUs) }
+    /** [left] is for a camera left with Home or the power button. One closed from outside has said already that it's gone, and by now another may be open. */
+    private val missed = { name: String?, shiftUs: Long?, left: Boolean -> if (left) filming = false; if (name == null) problem(LensActivity.FAILED) else useRecording(File(recordings, name), shiftUs) }
 
     /** Copies a video into a new take. A [recording] exists nowhere else, so it also goes to the gallery straight away. */
     private fun bringIn(ext: String, recording: File? = null, shiftUs: Long? = null, one: Boolean = false, open: () -> InputStream) {

@@ -153,7 +153,8 @@ Not tested anywhere, so suspect these first:
 - **`playful` music is only for other versions**: `styleFor` never picks it. Nobody has listened to it. Its `hop` branch in `compose` leaves the other tunes as they were.
 - **`lively` is 900/7 beats a minute** and every other tune fits whole frames too, or the cuts slip off the beat. In `hit` the volume starts at 0: otherwise the sample before a hit
   plays at full strength, a loud click. `tools/test_sound.py` listens for those.
-- **`cutPlan` stops when the next moment scores under a fifth of the best**: a short video that began with the lens covered opened on black. At a quarter, ordinary Lively films change.
+- **`cutPlan` stops when the next moment scores under a fifth of the best**: a short video that began with the lens covered opened on black. At a quarter, ordinary Lively films change. One that's
+  dark for the first second or two can still open on up to a second of it, as a moment is judged by its average.
 - **Human's own picture filter stays off**: it sets a brightness from the first picture it ever sees and keeps it, so a black first frame cost every later take its faces.
 - **`open` never starts before 0**: a video cut in another app can still hold what was cut off, with times below zero. No player shows it, and neither may we.
 - **Black and white gets its contrast from soft light** (`punch`), as a contrast filter turned a black cat into a flat shape.
@@ -163,7 +164,8 @@ Not tested anywhere, so suspect these first:
 - **Face sharpness is measured separately**: a blurred person in front of a crisp wall used to win. Frames scoring under
   72% of the best are dropped, which removes empty scenes after people leave.
 - **Recordings are never thrown away**: they go to the gallery before any work starts, and their take stays even if nothing
-  could be made. Videos chosen or shared in are in the gallery already, so a failed one is removed.
+  could be made. Videos chosen or shared in are in the gallery already, so one that fails at the first try is removed. One that was on the home
+  screen already stays: a video shared from a chat may be nowhere else.
 - **One full-size picture open at a time**: at 4K each is 33 MB, so best shots are kept as JPEGs. After a memory crash the
   take is marked `light` and made smaller.
 - **Faces and pets count by how long they're in view**, so one stray face can't push every other frame out.

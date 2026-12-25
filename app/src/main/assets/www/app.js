@@ -64,7 +64,7 @@ const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
   if (s !== 'trim') leaveTrim?.(null);
   if (s !== 'take' && open) { pick(null); open = null; clearPager(); } // Or its video stays in memory, and may start playing.
-  screen = s; ticked = null; quiet(); bubble(false); $('version').close();
+  screen = s; ticked = null; quiet(); bubble(false); $('version').close(); if (s === 'take' || s === 'trim') $('opts').close(); // It would hide them.
   for (const k of ['home', 'work', 'trim', 'take']) $(k).hidden = k !== s;
   if (s === 'home') drawHome();
   if (s === 'work') play($('source'));
@@ -459,7 +459,7 @@ function drawGroups() {
 function drawSaved() {
   const all = open && !picked && !unsaved(open.t).length; $('saveAll').classList.toggle('main', !all); $('saveAll').classList.toggle('soft', all);
   if (!open || picked) return;
-  const it = open.t.items[open.i]; $('save').textContent = it && !unsaved(open.t).includes(it) ? 'Saved' : 'Save'; $('saveAll').textContent = all ? 'All saved' : 'Save all';
+  $('save').textContent = open.t.items[open.i]?.saved ? 'Saved' : 'Save'; $('saveAll').textContent = all ? 'All saved' : 'Save all';
 }
 const goTo = i => $('pager').scrollTo({ left: i * $('pager').clientWidth, behavior: Math.abs(i - open.i) > 2 ? 'instant' : 'smooth' });
 function filmCell(t, it) {
@@ -489,13 +489,19 @@ function turn(i) {
 }
 const clearPager = () => { [...$('pager').children].forEach(empty); $('pager').replaceChildren(); };
 const STILL = 'Still saving. Try again in a moment.';
+/** Whether it may be made again: asks first if that replaces something. */
+const mayReplace = async t => t.items.every(i => i.kind === 'original' || i.kind === 'kept') || confirm('Make this again? The photos and clips here now are replaced. Anything you kept yourself stays.', 'Cancel', 'Make it again');
 $('finish').onclick = async () => {
   const { t } = open; if (keeping || saving.has(t.id)) return toast(STILL);
-  if (t.items.some(i => i.kind !== 'original' && i.kind !== 'kept') && !await confirm('Make this again? The photos and clips here now are replaced. Anything you kept yourself stays.', 'Cancel', 'Make it again')) return;
+  if (!await mayReplace(t)) return;
   if (open?.t !== t || keeping || saving.has(t.id)) return;
-  show('home'); add(t);
+  t.why ||= CLOSED; show('home'); add(t);
 };
-$('change').onclick = () => { if (keeping || saving.has(open.t.id)) return toast(STILL); if (job || extra || queue.length) return toast('You can trim it once nothing is being made'); add({ ...open.t, one: 'again' }); };
+$('change').onclick = async () => {
+  const { t } = open, not = () => keeping || saving.has(t.id) ? STILL : job || extra || queue.length || inTurn ? 'You can trim it once nothing is being made' : '';
+  if (!not() && (!await mayReplace(t) || open?.t !== t)) return;
+  not() ? toast(not()) : add({ ...t, why: t.why || CLOSED, one: 'again' }); // Asked again, as a video may have come in meanwhile.
+};
 function empty(p) { if (p.dataset.src) URL.revokeObjectURL(p.dataset.src); p.dataset.src = ''; p.dataset.on = ''; p.replaceChildren(); }
 let fills = 0;
 async function fill(p, t, it) {
@@ -746,7 +752,7 @@ function slipIn(item, at, after) {
   if (at <= open.i) open.i++;
   pager.scrollLeft = open.i * pager.clientWidth;
   if (Math.abs(at - open.i) <= 1) fill(page, t, item);
-  drawGroups();
+  drawGroups(); drawSaved();
   if (here?.name === after && !picked && !answer && (here.kind !== 'original' || !v || v.paused)) goTo(at);
 }
 

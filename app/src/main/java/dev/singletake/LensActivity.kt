@@ -476,8 +476,8 @@ class LensActivity : ComponentActivity() {
                 runOnUiThread {
                     when {
                         // Closed from outside, by a tap on a notification or the app's icon. Too late for a result.
-                        isFinishing || isDestroyed -> missed?.invoke(name.takeIf { kept }, result?.shiftUs)
-                        kept && missed != null && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> { missed?.invoke(name, result!!.shiftUs); finish() }
+                        isFinishing || isDestroyed -> missed?.invoke(name.takeIf { kept }, result?.shiftUs, false)
+                        kept && missed != null && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> { missed?.invoke(name, result!!.shiftUs, true); finish() }
                         !kept -> problem()
                         else -> { setResult(Activity.RESULT_OK, Intent().putExtra("file", name).putExtra("shift", result!!.shiftUs).putExtra("hot", overheated)); finish() }
                     }
@@ -513,7 +513,7 @@ class LensActivity : ComponentActivity() {
         private const val OFF = CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
 
         /** Where a finished recording goes when the camera screen was closed before it could answer. No name means it failed. Main thread only. */
-        var missed: ((name: String?, shiftUs: Long?) -> Unit)? = null
+        var missed: ((name: String?, shiftUs: Long?, left: Boolean) -> Unit)? = null
 
         private var tidied = false
 
