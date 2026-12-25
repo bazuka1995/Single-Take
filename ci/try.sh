@@ -18,7 +18,7 @@ report() {
     echo "Where it was stuck:"; adb shell dumpsys dropbox --print data_app_anr | tr -d '\r' | grep -A45 '^"main"' | tail -46
     adb shell dumpsys activity activities | grep -E 'topResumedActivity|mFocusedApp' | head -3; adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime:E chromium:E | grep -v Canvas2D | tail -40; }
   for f in tryout/*.png; do n=$(basename "$f" .png); ffmpeg -v error -y -i "$f" -vf scale=360:-2 -q:v 6 "tryout/$n.jpg" && echo "SHOT $n $(base64 -w0 "tryout/$n.jpg")"; done
-  kill $WATCH 2>/dev/null; exit $code
+  kill $WATCH 2>/dev/null; echo "The emulator's memory, now and then:"; awk 'NR%12==1' tryout/memory.txt; exit $code
 }
 trap report EXIT
 adb shell settings put global hide_error_dialogs 1 # Slow emulators show "Pixel Launcher isn't responding" over the app.

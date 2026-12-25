@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
 # Only the last job may change the repository. Other people's actions are named by commit, so they can't change by themselves.
 permissions: { contents: read }
-concurrency: { group: 'build-${{ github.ref }}', cancel-in-progress: true }
+# Runs started by hand don't stop each other, so a fault that only shows now and then can be tried several times at once.
+concurrency: { group: "build-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}", cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
