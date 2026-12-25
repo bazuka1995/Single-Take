@@ -36,6 +36,25 @@ const smiles = Array.from({ length: 54 }, (_, i) => ({ ...withFace(face(0.9, i %
 is('a blink is not added to a steady smile', pickBest(smiles, 6).every(f => f.score > 0.9), true);
 const swept = lively.map(f => ({ ...f, own: 0.01, move: { amount: 0.12 } }));
 is('walking past things', isCalm(swept, step), true); is('something moves while walking', isCalm(swept.map(f => ({ ...f, own: 0.03 })), step), false); is('a small thing crosses while panning', isCalm(swept.map(f => ({ ...f, own: 0.0139 })), step), false);
+/** A still street seen by a lens that turns sideways as well, by `yaw` and `tilt`, as fast as a hand swings it. Its lines are hard, and slant as it turns. */
+const turned = (yaw, tilt, box = null) => {
+  const l = new Float32Array(W * H), F = 0.6 * W, c = Math.cos(tilt), s = Math.sin(tilt); let sum = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let v = 0; for (const [i, j] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) {
+      const X = x + i - W / 2, Y = (y + j - H / 2) * c + F * s, Z = F * c - (y + j - H / 2) * s, a = Math.atan2(X, Z) + yaw, b = Y / Math.hypot(X, Z);
+      v += (Math.floor(a / 0.11) * 7 + Math.floor(b / 0.09) * 5) % 4 * 45 + 40 + 8 * Math.sin(a * 60);
+      if (box && Math.abs(a - box[0]) < 0.13 && Math.abs(b - box[1]) < 0.16) v += 200 - ((Math.floor(a / 0.11) * 7 + Math.floor(b / 0.09) * 5) % 4 * 45 + 40 + 8 * Math.sin(a * 60));
+    }
+    sum += l[y * W + x] = v / 4;
+  }
+  return { m: { l, w: W, h: H, mean: sum / l.length }, faces: [], objects: [] };
+};
+for (const [name, yaw, tilt] of [['sideways', 0.07, 0], ['up', 0, 0.05], ['both', 0.05, 0.04]]) {
+  is('looking around a still street: ' + name, isCalm(film(18, i => turned(i * yaw, i % 6 * tilt - 0.1)), step), true);
+  is('and something crosses it: ' + name, isCalm(film(18, i => turned(i * yaw, i % 6 * tilt - 0.1, [i * yaw + 0.05 * i - 0.4, 0])), step), false);
+}
+const pocket = film(18, i => frame(i * 997 % 4001, i * 613 % 3001, i % 3 * 0.7));
+is('a phone taken out of a pocket: nothing fits', pocket.filter(f => f.own > 0.15 && f.move.amount > 0.09).length > 9, true); is('so that is nothing', isCalm(pocket, step), true);
 is('someone far back for a moment', isCalm(film(72, i => ({ ...frame(0, 0), objects: i > 30 && i < 37 ? person(0.5).objects : [] })), step), true);
 is('a sleeping baby for two seconds', isCalm(film(180, i => i > 60 && i < 73 ? withFace(face(0, 0)) : frame(0, 0)).map(f => ({ ...f, own: 0 })), step), false);
 const passing = o => film(72, i => ({ ...frame(0, 0), objects: i > 30 && i < 40 ? [{ x: 0.2, y: 0.3, w: 0.5, h: 0.5, ...o }] : [] }));

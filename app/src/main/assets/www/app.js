@@ -867,6 +867,8 @@ const momentsOf = async id => { try { return readMoments(await (await read(id, M
 const versionTitle = (tune, size) => ({ short: 'Short highlights', long: 'Long highlights' }[size] || 'Highlights') + (tune ? `, ${TUNES[tune].toLowerCase()} music` : ', no music');
 /** The tune to suggest instead of the one it has, not far from it in mood. */
 const OTHER = { calm: 'playful', playful: 'bright', bright: 'playful', lively: 'bright' };
+/** Whether the take has a version with this tune and length. */
+const isThere = (t, tune, size) => t.items.some(i => i.kind === 'highlight' && i.tune === tune && (i.size || 'usual') === size);
 /** What's being chosen: the version it comes from, and the tune and length so far. */
 let choice = null;
 function chips(box, all, value, then) {
@@ -881,7 +883,7 @@ function drawVersion() {
   if (long && long[choice.size] == null) choice.size = 'usual';
   chips('tunes', [...Object.entries(TUNES), ['', 'None']], choice.tune, v => { choice.tune = v; });
   chips('sizes', [['short', 'Short'], ['usual', 'Usual'], ['long', 'Long']].map(([k, name]) => [k, name, long?.[k] ? Math.round(long[k]) + ' s' : '', long && long[k] == null]), choice.size, v => { choice.size = v; });
-  const same = choice.tune === had.tune && choice.size === had.size, now = had.tune == null ? '' : `This one has ${had.tune ? TUNES[had.tune].toLowerCase() : 'no'} music${had.size === 'usual' ? '' : ` and is ${had.size}`}.`;
+  const same = choice.tune === had.tune && choice.size === had.size, now = !same && isThere(t, choice.tune, choice.size) ? 'You already have this one.' : had.tune == null ? '' : `This one has ${had.tune ? TUNES[had.tune].toLowerCase() : 'no'} music${had.size === 'usual' ? '' : ` and is ${had.size}`}.`;
   const not = long && ['short', 'long'].filter(k => long[k] == null).map(k => k + 'er').join(' or ');
   $('versionNote').textContent = [same ? 'That’s what this one has. Change something to make another.' : now, not && `Your video is too short for a ${not} one.`, !moments && 'The app didn’t keep its notes on this video, so it looks at it again first. That takes longer.'].filter(Boolean).join(' ');
   $('versionGo').disabled = same;
@@ -892,7 +894,8 @@ $('again').onclick = async () => {
   if (open?.t !== t || t.items[open.i] !== it) return;
   // The first version, or one made without music, says so. One from before this could be chosen doesn't.
   const had = { tune: it.tune, size: it.size || 'usual' };
-  choice = { t, had, moments, after: it.name, size: had.size, tune: off.has('music') && had.tune !== '' ? '' : OTHER[had.tune] || 'playful' };
+  const first = off.has('music') && had.tune !== '' ? '' : OTHER[had.tune] || 'playful', tune = [first, ...Object.keys(TUNES)].find(k => !isThere(t, k, had.size)) ?? first;
+  choice = { t, had, moments, after: it.name, size: had.size, tune };
   drawVersion(); quiet(); $('version').showModal();
 };
 $('versionNo').onclick = () => $('version').close();

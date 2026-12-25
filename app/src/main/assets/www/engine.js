@@ -188,7 +188,7 @@ function compare(a, b) {
 
 /** Blurs a little (3x3), so noise and fine texture don't count. */
 function soften(l, w, h) { const o = new Float32Array(l.length); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) { s += l[j * w + i]; n++; } o[y * w + x] = s / n; } return o; }
-/** How much moved by itself between two frames: the camera's own movement (shift, turn, zoom) is found and taken out first. */
+/** How much moved by itself between two frames: the camera's own movement (shift, turn, zoom, and the slant a turning lens gives) is found and taken out first. */
 function ownMove(a, b, TH = Math.max(5, 16 * Math.min(contrast(a), contrast(b)))) {
   const { w, h } = a, A = soften(a.l, w, h), B = soften(b.l, w, h);
   // A rough shift first, on every fourth pixel.
@@ -199,16 +199,16 @@ function ownMove(a, b, TH = Math.max(5, 16 * Math.min(contrast(a), contrast(b)))
       for (let y = Math.max(0, -v) + 1; y < Math.min(h, h - v); y += 4) for (let x = Math.max(0, -u) + 1; x < Math.min(w, w - u); x += 4) { s += Math.min(30, Math.abs(B[y * w + x] - A[(y + v) * w + x + u] - off)); n++; }
       if (n < 120) continue; const c = s / n + 0.004 * (Math.abs(u) + Math.abs(v)); if (c < best) { best = c; dx = u; dy = v; }
     } }
-  // Then the exact shift, turn, zoom and light, ignoring whatever doesn't fit.
-  let p = [dx, 0, 0, dy, 0, 0, 1, off]; // X = x + p0 + p1*x' + p2*y'; Y = y + p3 + p4*x' + p5*y'
+  // Then the exact shift, turn, zoom, slant and light, ignoring whatever doesn't fit. Without the slant, edges all over a still street count as moving when the camera turns.
+  let p = [dx, 0, 0, dy, 0, 0, 1, off, 0, 0]; // q = p8*x' + p9*y'; X = x + p0 + p1*x' + p2*y' + q*x'; Y = y + p3 + p4*x' + p5*y' + q*y'
   const at = (I, X, Y) => { const i = X | 0, j = Y | 0, f = X - i, g = Y - j, k = j * w + i; return (I[k] * (1 - f) + I[k + 1] * f) * (1 - g) + (I[k + w] * (1 - f) + I[k + w + 1] * f) * g; };
-  const pos = (x, y) => { const u = (x - w / 2) / w, v = (y - h / 2) / w; return [x + p[0] + p[1] * u + p[2] * v, y + p[3] + p[4] * u + p[5] * v, u, v]; };
+  const pos = (x, y) => { const u = (x - w / 2) / w, v = (y - h / 2) / w, q = p[8] * u + p[9] * v; return [x + p[0] + p[1] * u + p[2] * v + q * u, y + p[3] + p[4] * u + p[5] * v + q * v, u, v]; };
   for (let it = 0; it < 12; it++) {
-    const N = 8, M = Array.from({ length: N }, () => new Float64Array(N + 1)), J = new Float64Array(N), k2 = (it < 4 ? 30 : 12) ** 2;
+    const N = 10, M = Array.from({ length: N }, () => new Float64Array(N + 1)), J = new Float64Array(N), k2 = (it < 4 ? 30 : 12) ** 2;
     for (let y = 2; y < h - 2; y += 2) for (let x = 2; x < w - 2; x += 2) {
       const [X, Y, u, v] = pos(x, y); if (X < 1 || Y < 1 || X >= w - 2 || Y >= h - 2) continue;
       const c = at(A, X, Y), gx = (at(A, X + 1, Y) - at(A, X - 1, Y)) / 2, gy = (at(A, X, Y + 1) - at(A, X, Y - 1)) / 2, e = B[y * w + x] - p[6] * c - p[7], W = 1 / (1 + e * e / k2) ** 2;
-      J[0] = gx; J[1] = gx * u; J[2] = gx * v; J[3] = gy; J[4] = gy * u; J[5] = gy * v; J[6] = c / 100; J[7] = 1;
+      J[0] = gx; J[1] = gx * u; J[2] = gx * v; J[3] = gy; J[4] = gy * u; J[5] = gy * v; J[6] = c / 100; J[7] = 1; J[8] = (gx * u + gy * v) * u; J[9] = (gx * u + gy * v) * v;
       for (let i = 0; i < N; i++) { for (let j = i; j < N; j++) M[i][j] += W * J[i] * J[j]; M[i][N] += W * J[i] * e; }
     }
     for (let i = 0; i < N; i++) { for (let j = 0; j < i; j++) M[i][j] = M[j][i]; M[i][i] = M[i][i] * 1.001 + 50; }
@@ -300,9 +300,10 @@ export async function analyse(src, tick = () => {}) {
 const MOVED = 0.001;
 /**
  * Whether something moves by itself. Walking along with the phone makes near things pass far ones, which looks a little like that, but
- * then nearly the whole picture changes by 10% or more, against 8% for a shaky hand. In such a sweep, more has to move to count.
+ * then nearly the whole picture changes by 10% or more, against 8% for a shaky hand. In such a sweep, more has to move to count. If hardly
+ * anything fits, the two frames have nothing in common, as with a covered lens or a very fast swing, and that says nothing.
  */
-const isMoving = f => f.own > MOVED && (f.move.amount < 0.09 || f.own > 0.1 * f.move.amount);
+const isMoving = f => f.own > MOVED && (f.move.amount < 0.09 || f.own > 0.1 * f.move.amount && f.own < 0.15);
 /** Finders can take a whole picture of a floor or a wall for a wild animal, so something that fills the picture only counts if it's likely. */
 const isAlive = o => LIVELY.has(o.label) && o.score > 0.45 && (o.w * o.h < 0.8 || ['person', 'cat', 'dog', 'bird'].includes(o.label));
 /** Whether there's someone to look at: a face, a person or an animal. */
@@ -540,15 +541,18 @@ async function collage(shots, opened) {
 // Everything plays H.264. The other kinds are for phones whose encoder won't do it.
 const CODECS = [['avc'], ['avc', 'avc1.4d0028'], ['avc', 'avc1.42e028'], ['hevc'], ['vp9']];
 let codecAt = 0;
-/** Encodes a clip. `draw` paints each output frame on the canvas it is given, then yields. It may be started again. */
-async function encode(w, h, fps, draw, audio) {
+/**
+ * Encodes a clip. `draw` paints each output frame on the canvas it is given, then yields. It may be started again. With `loose` it yields the time
+ * of each frame, in seconds, instead of `fps` evenly spaced ones a second.
+ */
+async function encode(w, h, fps, draw, audio, loose = false) {
   const bitrate = Math.round(clamp(w * h * fps * 0.16, 2.5e6, 18e6)); let last = null;
   for (let i = codecAt; i < CODECS.length; i++) {
     const [codec, fullCodecString] = CODECS[i], rest = { bitrate, ...(fullCodecString ? { fullCodecString } : {}) }, kind = { codec, ...rest };
     if (!await MB.canEncodeVideo(codec, { width: w, height: h, ...rest }).catch(() => false)) continue;
     // A clip without its sound is better than none.
     for (const sound of audio ? [audio, null] : [null]) {
-      try { const r = await encodeAs(kind, w, h, fps, draw, sound); if (codecAt !== i) console.log('clips use', fullCodecString || codec); codecAt = i; return r; }
+      try { const r = await encodeAs(kind, w, h, fps, draw, sound, loose); if (codecAt !== i) console.log('clips use', fullCodecString || codec); codecAt = i; return r; }
       catch (e) { if (ENDS.has(e?.message) || e?.message === 'No frames') throw e; console.warn('encode', fullCodecString || codec, e); last = e; }
     }
   }
@@ -558,13 +562,13 @@ let filmed = null;
 /** Hears how far a single clip is: `tell` gets the share of its frames that are done, once the clip has said how many there will be. */
 let counting = null;
 const expect = n => { if (counting) counting.of = n; };
-async function encodeAs(kind, w, h, fps, draw, audio) {
+async function encodeAs(kind, w, h, fps, draw, audio, loose) {
   const c = canvas(w, h), ctx = c.getContext('2d', { alpha: false });
   const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
   // Dated when the video was filmed, so galleries file it there.
   if (filmed) output.setMetadataTags({ creationTime: filmed });
   const v = new MB.CanvasSource(c, { ...kind, keyFrameInterval: 1 });
-  output.addVideoTrack(v, { frameRate: fps });
+  output.addVideoTrack(v, loose ? {} : { frameRate: fps }); // A frame rate makes it round every time to that.
   let a = null;
   if (audio) {
     const ac = await MB.getFirstEncodableAudioCodec(['aac', 'opus'], { numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate });
@@ -577,7 +581,7 @@ async function encodeAs(kind, w, h, fps, draw, audio) {
     // Drawing is what's left of the wait for each frame. The graphics chip may do some of it later, and then it counts as encoding.
     let n = 0, poster = null, at = performance.now(); waited = 0;
     const drawn = () => { spend('drawing', at + waited); waited = 0; };
-    for await (const _ of draw(ctx, w, h)) { drawn(); await rest(); if (!n) poster = await thumb(c); at = performance.now(); await v.add(n / fps, 1 / fps); n++; at = spend('encoding', at); if (counting?.of) counting.tell(Math.min(1, n / counting.of)); }
+    for await (const t of draw(ctx, w, h)) { drawn(); await rest(); if (!n) poster = await thumb(c); at = performance.now(); await v.add(loose ? t : n / fps, 1 / fps); n++; at = spend('encoding', at); if (counting?.of) counting.tell(Math.min(1, n / counting.of)); }
     drawn(); at = performance.now(); v.close(); await sound;
     if (!n) throw new Error('No frames');
     await output.finalize(); spend('finishing clips', at);
@@ -739,7 +743,9 @@ async function soundOf(src, parts, total, style) {
   const mix = new AudioBuffer({ length: Math.ceil(total * rate), numberOfChannels: 2, sampleRate: rate });
   if (src.audio) try {
     const sink = new MB.AudioBufferSink(src.audio);
-    for (const p of parts.filter(p => !p.shot)) for await (const { buffer, timestamp } of sink.buffers(p.a, p.b)) {
+    // Without music, the sound of a moment goes on under the photo after it. It would be dead silent there, as if the clip were broken.
+    const under = i => !style && parts[i + 1]?.shot ? parts[i + 1].n / 30 : 0, heard = parts.map((p, i) => ({ ...p, b: Math.min(src.end, p.b + under(i)) })).filter(p => !p.shot);
+    for (const p of heard) for await (const { buffer, timestamp } of sink.buffers(p.a, p.b)) {
       const F = fade * rate, p0 = Math.round((timestamp - p.a) * rate), len = Math.round((p.b - p.a) * rate), base = Math.round(p.at * rate);
       for (let c = 0; c < 2; c++) {
         const i = buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)), o = mix.getChannelData(c);
@@ -774,8 +780,14 @@ export function cutPlan(frames, duration, end, beat, shots, size = 'usual') {
   // One that begins black or as a blur begins later, by whole beats.
   const dull = 0.1 * Math.max(...frames.map(f => f.action));
   for (const c of clips) { const f = frames.filter(f => f.t >= c.a && f.t < c.b), k = f.findIndex(f => f.action >= dull); if (k > 1) c.a = Math.max(c.a, c.b - Math.floor((c.b - f[k].t) / beat + 1e-6) * beat); }
-  const photos = shots.slice(0, pics); let nth = 0;
-  for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { c.nth = nth++; parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
+  const photos = shots.slice(0, pics); let nth = 0, had = frames[0].t;
+  for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) {
+    const shot = photos.shift(), beats = (c.b - c.a) / beat, short = (Math.ceil(beats - 0.01) - beats) * beat;
+    // One cut off by the end of the video begins a little earlier, if nothing is in the way, or the photo after it comes off the beat.
+    if (shot && short > 0.02 && c.a - short >= had && frames.every(f => f.action >= dull || f.t < c.a - short - 0.1 || f.t >= c.a)) c.a -= short;
+    had = c.b; c.nth = nth++; parts.push(c);
+    if (shot) parts.push({ shot, a: 0, b: 2 * beat });
+  }
   // Times are rounded to whole frames so the sound stays with the picture.
   let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
   return { parts, total, len, nth };
@@ -814,14 +826,19 @@ async function highlights(src, A, longest, shots, tune, W, size = 'usual') {
   // How many frames of each moment come from the wide video. The cut comes on a beat.
   for (const p of parts) {
     const n = !W || p.shot ? 0 : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
-    p.wide = n && W.has(p.a, p.a + (n - 1) / fps) ? n : 0;
+    p.wide = n && W.has(p.a, p.a + (n - 1) / fps) && await wideShows(src, W, [0, 0.5, 1].map(k => p.a + k * (n - 1) / fps)) ? n : 0;
   }
   const share = W && wideShare([], W.width, W.height), wideSink = W && sinkFor(W, longest / share, 3);
   const sink = sinkFor(src, longest, 3, true), soundAt = performance.now(), sound = await soundOf(src, parts, total, tune || null).catch(e => { console.warn('sound', e); return null; }); spend('sound', soundAt);
   const old = canvas(sink.w, sink.h), oldCtx = old.getContext('2d');
+  // The camera with two lenses films a little under 30 frames a second, or 60. Fitted to 30, a frame would come twice every half second and the
+  // picture seem to stop, so then each frame keeps its own time. Of 53 a second, every other one is used.
+  const loose = src.fps > 22 && src.fps < 29 || src.fps > 31 && src.fps < 58;
   return encode(sink.w, sink.h, fps, async function* (ctx, w, h) {
     for (const [pi, p] of parts.entries()) {
-      const f = p.shot?.f || A.frames.reduce((x, y) => Math.abs(y.t - p.a) < Math.abs(x.t - p.a) ? y : x);
+      // A moment that goes on where the last one ended is the same shot: a transition would show it twice over. The push in just turns back.
+      const q = parts[pi - 1], same = q && !q.shot && !p.shot && p.a - q.b < 0.05 && q.wide < q.n && !p.wide;
+      const f = p.f = same ? q.f : p.shot?.f || A.frames.reduce((x, y) => Math.abs(y.t - p.a) < Math.abs(x.t - p.a) ? y : x);
       const s = f.about || subjectOf(f) || { x: 0.4, y: 0.4, w: 0.2, h: 0.2 }, cx = clamp(s.x + s.w / 2), cy = clamp(s.y + s.h / 2);
       if (pi) oldCtx.drawImage(ctx.canvas, 0, 0);
       const still = p.shot && await createImageBitmap(p.shot.blob, { resizeWidth: Math.round(w * 1.1), resizeQuality: 'high' });
@@ -830,16 +847,28 @@ async function highlights(src, A, longest, shots, tune, W, size = 'usual') {
         const k = i / p.n, z = pi % 2 ? 1.1 - 0.1 * k : 1 + 0.1 * k, s = wide ? share : 1, iw = img.width, ih = img.height * s, bw = img.width * s / z, bh = ih / z;
         const mid = (c, whole) => wide ? clamp((0.25 + c / 2) / whole) : c;
         paint(ctx, img, w, h, 'film', { x: (iw - bw) * mid(cx, 1), y: (ih - bh) * mid(cy, s), w: bw, h: bh });
-        if (pi && i < 8) TRANSITIONS[pi % 3](ctx, old, w, h, (i + 1) / 9);
+        if (pi && !same && i < 8) TRANSITIONS[pi % 3](ctx, old, w, h, (i + 1) / 9);
       };
-      if (still) { for (let i = 0; i < p.n; i++) { show(still, i); yield; } still.close(); continue; }
+      if (still) { for (let i = 0; i < p.n; i++) { show(still, i); yield p.at + i / fps; } still.close(); continue; }
       let i = 0;
       const times = (to, end, at) => Array.from({ length: to - i }, (_, k) => Math.min(at(p.a + (i + k) / fps), end - 0.001));
+      /** The frames from `i` up to `to`, each at its own time. Not one that comes right after another or right before a cut. */
+      const own = async function* (from, V, to, at, wide) {
+        const first = at(p.a), every = V.fps > 45 ? 2 : 1, begin = i; let k = 0, last = -1;
+        for await (const g of from.canvases(first + begin / fps, Math.min(V.end, first + to / fps))) {
+          const j = Math.max(begin, (g.timestamp - first) * fps); if (k++ % every || j - last < 0.3 || to - j < 0.3) continue;
+          last = j; show(g.canvas, j, wide); i = Math.min(to, j + 1); yield p.at + j / fps;
+        }
+      };
       // If the wide video stops working, the normal one takes over.
-      if (p.wide) try { for await (const g of wideSink.canvasesAtTimestamps(times(p.wide, W.end, W.at))) { if (!g) break; show(g.canvas, i, true); i++; yield; } } catch (e) { console.warn('wide', e); }
+      if (p.wide) try {
+        if (loose) { yield* own(wideSink, W, p.wide, W.at, true); if (p.wide - i < 3) i = p.wide; }
+        else for await (const g of wideSink.canvasesAtTimestamps(times(p.wide, W.end, W.at))) { if (!g) break; show(g.canvas, i, true); i++; yield; }
+      } catch (e) { console.warn('wide', e); }
+      if (loose) { yield* own(sink, src, p.n, t => t); continue; }
       for await (const g of sink.canvasesAtTimestamps(times(p.n, src.end, t => t))) { if (g) show(g.canvas, i); i++; yield; }
     }
-  }, sound);
+  }, sound, loose);
 }
 
 // ---------- The wide-angle video filmed beside it ----------
@@ -862,6 +891,15 @@ async function openWide(wide, part) {
   try { const w = await open(await wide.get(), part && { from: part.from - shift, to: part.to - shift }); return { ...w, at: t => t - shift, has: (a, b) => a - shift >= w.start && b - shift < w.end }; }
   catch (e) { console.warn('No wide video', e); return null; }
 }
+/** Whether the wide lens shows next to nothing beside the normal one: a finger over it, say. In four real pairs it never had less than 0.47 of the detail. */
+const isCovered = (wide, normal) => wide.sharp < 0.25 * normal.sharp;
+/** Whether it shows something at each of these times. */
+async function wideShows(src, W, times) {
+  const a = sinkFor(src, 640), b = sinkFor(W, 640);
+  try { for (const t of times) { const x = await a.getCanvas(t), y = await b.getCanvas(W.at(t)); if (!y || x && isCovered(measure(y.canvas), measure(x.canvas))) { console.log('nothing to see through the wide lens at', t.toFixed(1)); return false; } } }
+  catch (e) { console.warn('wide', e); }
+  return true;
+}
 /** The same moments as the best shots, seen wide. The first `most` that are any good and don't look alike. */
 async function wideViews(W, shots, step, most, use) {
   const full = new MB.VideoSampleSink(W.video), little = sinkFor(W, 640), had = [];
@@ -871,7 +909,8 @@ async function wideViews(W, shots, step, most, use) {
     // With faces it stays at the very moment that was picked, or someone may blink. Otherwise the sharpest one nearby.
     const { t, view } = f.faces.length ? { t: W.at(f.t) } : await refine(W, { ...f, t: W.at(f.t), faces: [], objects: [] }, step, true), pic = view || (await little.getCanvas(t))?.canvas;
     if (!pic) continue;
-    const look = { m: measure(pic), faces: [], objects: [] }, share = wideShare(finder.ready() ? await finder.find(pic).catch(() => []) : [], W.width, W.height, f.faces.length);
+    const look = { m: measure(pic), faces: [], objects: [] }; if (isCovered(look.m, f.m)) continue;
+    const share = wideShare(finder.ready() ? await finder.find(pic).catch(() => []) : [], W.width, W.height, f.faces.length);
     if (!share || had.some(h => alike(h, look, 2))) continue;
     const sample = await sampleAt(full, t); if (!sample) continue;
     const img = canvas(W.width, W.height * share);

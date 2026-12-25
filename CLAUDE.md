@@ -18,9 +18,10 @@ Not tested anywhere, so suspect these first:
 - leaving the camera with the power button, and whether messages really stay silent while filming
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
 - the picture in the notification, the volume buttons, *+5 s*, the ticks in the hand, two fingers on a 4K photo, and how fast the original's row of frames fills on a phone
-- trimming, extra clips and other Highlights versions on a phone, how the new Playful tune sounds, and the app icon's Record shortcut from a real launcher
+- trimming, extra clips and other Highlights versions on a phone, and the app icon's Record shortcut from a real launcher
 - the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
 - the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
+- Highlights of a two-lens video on a phone's own encoder, now that their frames come at uneven times
 - H.264 encoding on a phone. The emulator only manages the Main profile (`clips use avc1.4d0028` in the log); a phone should
   do High, and logs nothing then.
 
@@ -118,6 +119,8 @@ Not tested anywhere, so suspect these first:
   Movement only counts if it's more than the camera's own sweep explains (`isMoving`): walking around a room
   used to count. Such a take gets one or two photos and the fast forward, or three, a black and white one and the reverse if it looks around
   (`around`), much like Samsung's. The setting `calm` turns that off.
+- **`ownMove` takes out the slant a turning lens gives too** (Dec 2026), or edges all over a still street count as moving, most of all through the wide lens: 3 to 6 s in
+  10 s of a still place, now under 0.2. In a sweep, more than 15% moving by itself means that nothing fitted (a covered lens, a very fast swing), so it counts as nothing.
 - **`alike` lines frames up before comparing**, as shake made every frame of a still room look different. A smile, a blink or a person who
   has walked on makes a different photo. A still scene can give just one. `tools/test_pick.mjs` covers this and `isCalm`.
 - **`alike` is looser for a place with nobody in it** (`isPlace`), 2.5 times, if the camera moved 1 to 3 cells: exposure and near things made
@@ -150,7 +153,10 @@ Not tested anywhere, so suspect these first:
   waiting in between: anything may have happened to it. `slipIn` adds it to the open take without a redraw.
 - **`moments.json` holds what the Highlights need of the analysis** (up to 25 KB), so another version doesn't look at the video again. Not in `take.json`, which is read for every
   take each time the home screen is drawn. Older takes have none: they're analysed again, once. The best shots come from the take as it is now.
-- **`playful` music is only for other versions**: `styleFor` never picks it. Nobody has listened to it. Its `hop` branch in `compose` leaves the other tunes as they were.
+- **`playful` music is only for other versions**: `styleFor` never picks it. Its `hop` branch in `compose` leaves the other tunes as they were.
+- **Highlights of a video at 22 to 29 or 31 to 58 fps keep each frame's own time** (`loose`). Fitted to 30, the two-lens camera's 28 showed one frame in 14 twice: a halt every half second.
+- **Without music, a moment's sound goes on under the photo after it**, as it was dead silent there. If the next moment follows directly, that second is heard twice.
+- **The wide lens is only used if it shows something** (`isCovered`): a finger over it opened the film on 2 s of black.
 - **`lively` is 900/7 beats a minute** and every other tune fits whole frames too, or the cuts slip off the beat. In `hit` the volume starts at 0: otherwise the sample before a hit
   plays at full strength, a loud click. `tools/test_sound.py` listens for those.
 - **`cutPlan` stops when the next moment scores under a fifth of the best**: a short video that began with the lens covered opened on black. At a quarter, ordinary Lively films change. A moment is
@@ -227,6 +233,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_home.py [out]                       # ticking takes and deleting them
     python3 tools/test_space.py [out]                      # Free up space, with a pretend gallery
     python3 tools/test_between.py [out]                    # the made slow motion frames, on drawn pictures
+    python3 tools/test_film.py [out]                       # Highlights of a drawn video that shows its own time: what's seen and heard, and when
     python3 tools/test_names.py [out]                      # names and favourites
     python3 tools/test_look.py [out]                       # looking through a take: two fingers, ticking, the original's frames, photos while it's made
     python3 tools/test_trim.py video.mp4 [out]             # the trim screen, with pretend making

@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        tests: [button home names, more app, space between sound, look]
+        tests: [button home names, more app, space between sound, look film]
     steps:
       - uses: actions/checkout@v4
       - run: pip install playwright && for t in ${{ matrix.tests }}; do python3 tools/test_$t.py || exit 1; done
