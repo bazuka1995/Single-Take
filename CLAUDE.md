@@ -8,7 +8,6 @@ Working on an Android 15 emulator with a real 720p video: every kind of item is 
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
 Not tested anywhere, so suspect these first:
-- how the made-up highlight music sounds: only its level was checked, nobody has listened to it
 - Gemini Nano's real replies (the emulator has no AICore; only `readVerdict` and a pretend reply have been tested)
 - recording through the camera app, and choosing or sharing in a video from another app (the emulator test uses a debug-only
   `testFile` extra that skips `importVideo`)
@@ -38,7 +37,7 @@ Not tested anywhere, so suspect these first:
 - `detect.js`: finds people, animals and things. `tools/convert_finder.py` made its model.
 - `between.js`: makes the in-between frames of slow motion, on the GPU.
 - `trim.js`: the screen for picking a part of the video. `trim`, `mayMake` and `add` in `app.js` decide when it's shown.
-- `music.js`: composes the highlight music. `highlights` cuts to its beat.
+- `music.js`: composes the highlight music. `highlights` cuts to its beat. The developer listened to it (Dec 2026) and is happy with it, so leave it.
 - `makeClip` in `engine.js`, `askExtra` and `makeExtra` in `app.js`: one more clip for a take that's done.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
