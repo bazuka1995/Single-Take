@@ -62,6 +62,7 @@ with sync_playwright() as p:
 
     start("take('a',{wide:true,gallery:'wide.mp4'})"); check('only the wide video can go: nothing is said about the original',[q().startswith('Free up 200 MB from one take?'),'Only wide-angle videos go' in q(),'can no longer' in q()],[True,True,False])
     answer('yes'); check('and only that goes',[files('a'),'wide' in meta('a'),len(meta('a')['items'])],[WHOLE,False,2])
+    start("take('a',{wide:true,gallery:'wide.mp4'});take('b')"); check('beside one that loses its original, it says that it’s a take','stay, but one of the takes can no longer' in q(),True); answer('no')
     start("take('a',{wide:true})"); check('an original stays with a wide video that isn’t in the gallery',[asked(),files('a'),'Single Take folder' in said()],[False,BOTH,True])
     start("take('a',{wide:true,gallery:'original.mp4 wide.mp4'})"); pg.evaluate("delete G['a/wide.mp4']"); answer('yes'); check('even if that goes while it asks',files('a'),BOTH)
     start("take('a',{wide:true,gallery:'original.mp4 wide.mp4'});take('b')"); pg.evaluate("delete G['a/original.mp4']"); answer('yes'); check('if the original’s copy goes, only the wide one is freed, and it says so',[files('a'),files('b'),said().startswith('Freed 500 MB from 2 takes. Some videos stayed')],[WHOLE,LEFT,True])

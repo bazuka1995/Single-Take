@@ -101,7 +101,7 @@ echo "Clips the gallery lists: $CLIPS"; [ "$CLIPS" -ge 4 ] || { echo "Missing: c
 # Deleted from the gallery, a photo and a clip can be saved again, and what's still there isn't copied twice.
 PHOTO=$(adb shell ls "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -m1 'best.jpg'); CLIP=$(adb shell ls "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -m1 'boomerang.mp4')
 adb shell rm "'/sdcard/DCIM/Single Take/$PHOTO'" "'/sdcard/DCIM/Single Take/$CLIP'"; sleep 3; [ "$(gallery)" -eq $((SAVED - 2)) ] || { echo "Missing: a gallery without two of them ($SAVED, then $(gallery))"; exit 1; }
-tap "All saved"; sleep 4; shot 4a-gone; grep -oE 'text="You[^"]*before[^"]*"' ui.xml
+tap "All saved"; sleep 4; shot 4a-gone; spot "Save again"; grep -oE 'text="You[^"]*before[^"]*"' ui.xml
 tap "Save again" || { echo "Missing: the question whether to save again"; exit 1; }
 sleep 6; [ "$(gallery)" -eq "$SAVED" ] || { echo "Missing: just those two again ($SAVED, now $(gallery))"; exit 1; }
 adb shell ls "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -qx "$PHOTO" || { echo "Missing: $PHOTO again"; exit 1; }
@@ -158,11 +158,14 @@ done
 for how in back icon home volume; do
   BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
   tap Record || { echo "Missing: the record button ($how)"; exit 1; }
-  sleep 4
+  sleep 4; [ $how = volume ] && sleep 2 # Like Stop, it does nothing in the first second.
   if [ $how = back ]; then adb shell input keyevent BACK; elif [ $how = home ]; then adb shell input keyevent HOME; elif [ $how = volume ]; then adb shell input keyevent VOLUME_UP; else adb shell am start -n $P/.MainActivity >/dev/null; fi
   sleep 10; shot 8-$how
   both || { echo "Missing: both recordings after leaving by $how ($BEFORE, then $(gallery))"; exit 1; }
 done
+# If the volume button did nothing, the last one went on until its time was up.
+adb pull "/sdcard/DCIM/Single Take/$(adb shell ls -t "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -m1 'original.mp4')" tryout/volume.mp4 >/dev/null
+D=$(ffprobe -v error -show_entries format=duration -of csv=p=0 tryout/volume.mp4); python3 -c "import sys; sys.exit(not 2 < $D < 13)" || { echo "Missing: a stop by the volume button ($D s)"; exit 1; }
 # With one lens chosen, only the normal lens films, and the choice is kept.
 BEFORE=$(gallery); adb shell am start -W -n $P/.MainActivity --ez testLenses true >/dev/null; sleep 8
 tap "Normal lens only" || { echo "Missing: the switch to one lens"; exit 1; }

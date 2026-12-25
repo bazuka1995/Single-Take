@@ -91,7 +91,7 @@ Not tested anywhere, so suspect these first:
 - **`action` goes down with blur** (under 80% of the video's usual sharpness), or Highlights opened on a swing of the camera or on feet. Not with a
   face, person or pet in view: behind a sharp cat may be a plain wall. Someone who starts below the middle is probably the owner's feet. Counting `own` instead made it worse: it misreads fast swings.
 - **The camera's look** (Dec 2026): the shutter's ring has a piece per second of the chosen length. Unfolded, the buttons go beside the picture (`roomy`).
-  Words only appear when something changed or isn't as asked (`trouble`). Labels like "Normal lens only" are also what `ci/try.sh` taps.
+  Words only appear when something changed or isn't as asked (`trouble`), and three times to say that a volume button films too (`tip`). Labels like "Normal lens only" are also what `ci/try.sh` taps.
 - **An upright wide picture loses its bottom quarter** (`wideShare`): that's where the legs of whoever films are, and everything the normal lens
   sees is above it. The finder can't be trusted with legs: it calls them a couch or a bed. The setting `wide` turns wide views off.
 - **The wide view isn't steadied**: measured on three real pairs it moves less in the picture than the normal one, and only twists a little more.

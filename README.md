@@ -30,7 +30,7 @@ The button at the top of the home screen opens the settings: what to make, music
 
 Tap a take's title to give it a name of your own; empty it to go back to the automatic one. The star beside it makes the take a favourite, which stays at the top of the home screen.
 
-Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made. If you've since deleted some from your gallery, tap *Save all* again (it says *All saved* by then): the app looks what has gone and offers to save that again. Copies you moved to another folder count as still there. If nothing has gone, it offers a second copy.
+Takes stay grouped in the app. *Save* and *Save all* copy items to the gallery, under "Single Take". Recordings go there by themselves as soon as they're made. If you've since deleted some from your gallery, tap *Save all* again (it says *All saved* by then): the app checks which ones have gone and offers to save those again. Copies you moved to another folder count as still there. If nothing has gone, it offers a second copy.
 
 **Free up space** in the settings removes the app's own copies of recordings that are still in the gallery. It checks first, and asks. Photos and clips stay, but those takes can no longer show the original, keep frames from it, or make more clips or other versions of the highlights. Videos you chose or shared in stay, unless you saved them to the gallery from here.
 

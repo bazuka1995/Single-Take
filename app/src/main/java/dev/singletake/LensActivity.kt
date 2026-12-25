@@ -135,8 +135,6 @@ class LensActivity : ComponentActivity() {
     private var tooHot = false
     /** The heat ended this recording. */
     private var overheated = false
-    /** Nobody stopped it: the time was up, or the phone got too hot. */
-    private var byItself = false
     private var tilt = OrientationEventListener.ORIENTATION_UNKNOWN
 
     private lateinit var picture: SurfaceView
@@ -470,9 +468,9 @@ class LensActivity : ComponentActivity() {
     private fun tick() {
         if (!recording || ending) return
         val gone = SystemClock.elapsedRealtime() - began
-        if (gone >= longest) { byItself = true; return stop() }
+        if (gone >= longest) return stop()
         // Not before there's something to keep, like the button.
-        if (tooHot && gone > 1_000) { overheated = true; byItself = true; Report.add("too hot, so filming stopped after ${gone / 1000} s"); return stop() }
+        if (tooHot && gone > 1_000) { overheated = true; Report.add("too hot, so filming stopped after ${gone / 1000} s"); return stop() }
         screen.time(gone, longest)
         screen.postDelayed(::tick, 100)
     }
@@ -501,7 +499,7 @@ class LensActivity : ComponentActivity() {
                 if (!kept) { normal.delete(); File(from, name).delete() }
                 work.post { round++; recording = false; shut(); encoderThread.quitSafely(); if (isDestroyed) cameraThread.quitSafely() }
                 runOnUiThread {
-                    if (kept && byItself && !isDestroyed) screen.felt() // The microphone is off by now.
+                    if (kept && !isDestroyed) screen.felt() // The microphone is off by now. It's still on when Stop is tapped.
                     when {
                         // Closed from outside, by a tap on a notification or the app's icon. Too late for a result.
                         isFinishing || isDestroyed -> missed?.invoke(name.takeIf { kept }, result?.shiftUs, false)

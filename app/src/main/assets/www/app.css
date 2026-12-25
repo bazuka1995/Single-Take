@@ -50,7 +50,8 @@ footer{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px calc(16px + var(--b
 #arrivals .cell{animation:in .35s cubic-bezier(.2,.8,.2,1)}@keyframes in{from{transform:translateY(16px) scale(.9);opacity:0}}
 #pager{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}#pager::-webkit-scrollbar{display:none}
 .page{flex:none;width:100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;padding:0 12px;display:flex;align-items:center;justify-content:center}
-.page{container-type:size;position:relative}.page img,.page video{width:min(100cqw,100cqh*var(--ar));aspect-ratio:var(--ar);max-width:100%;max-height:100%;border-radius:20px;object-fit:contain}
+.page{container-type:size;position:relative}.page>img{pointer-events:none} /* The full photo replaces the small one, and a finger on that would be lost with it. */
+.page img,.page video{width:min(100cqw,100cqh*var(--ar));aspect-ratio:var(--ar);max-width:100%;max-height:100%;border-radius:20px;object-fit:contain}
 /* Always as high as the most it holds, or the picture would jump while it's swiped. */
 #about{flex:none;min-height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 /* On one line with the name, or the picture would have to give way for it. */
@@ -127,8 +128,8 @@ header h2{overflow:visible;min-width:0}#title{display:flex;align-items:center;ga
  #take header{min-height:auto;padding:4px 4px 0}#label{padding-top:4px}#row{min-height:48px;padding-top:0}#film{flex-wrap:wrap;align-content:start;overflow:hidden auto;padding:4px 16px}#film .first{margin-left:0}#take footer{padding:8px 16px calc(8px + var(--b));gap:6px}#take footer button{height:48px;padding:0 4px;font-size:14px}
  #work{display:grid;grid-template:auto auto auto auto auto 1fr/minmax(0,1fr) minmax(320px,46%)}#work>*{grid-column:2;min-width:0}#work .stage{grid-area:1/1/-1/2;padding:8px 0 calc(8px + var(--b)) 12px}#stop{justify-self:center}#arrivals{align-self:end}}
 /* On the unfolded screen an upright take has room beside it, not under it. A wide one fills the width as it is. */
-@media (min-width:700px) and (min-height:521px){.tall{display:grid;grid-template:auto auto auto auto minmax(80px,1fr) auto/minmax(0,1fr) 380px}.tall>*{grid-column:2;min-width:0}.tall>:is(#pager,.stage){grid-area:1/1/-1/2;padding:8px 0 calc(16px + var(--b))}.tall>.stage{padding-left:12px}#pager{min-height:0}
+@media (min-width:700px) and (min-height:521px){.tall{display:grid;grid-template:auto auto auto auto minmax(80px,1fr) auto/minmax(0,1fr) 380px}.tall>*{grid-column:2;min-width:0}.tall>:is(#pager,.stage){grid-area:1/1/-1/2;padding:8px 0 calc(16px + var(--b))}#pager{min-height:0}
  #take.tall{overflow:hidden auto}#take.tall #pager{position:sticky;top:0;align-self:start;height:calc(100vh - var(--t))}.tall #unfinished{grid-row:2;margin:0 16px 8px 0}.tall #about{grid-row:3}.tall #row{grid-row:4}.tall #film{grid-row:5}.tall footer{grid-row:6;padding:8px 16px calc(16px + var(--b))}.tall footer button{flex:1 1 40%}
- .tall>.strip{display:grid;grid-template-columns:repeat(5,1fr);grid-auto-rows:max-content;align-content:start;height:auto;overflow:hidden auto}.tall .cell{width:auto;height:auto;aspect-ratio:4/5}.tall #film .first{margin-left:0}#work.tall{grid-template-rows:auto auto auto auto auto 1fr}.tall #stop{justify-self:center}}
+ .tall>.strip{display:grid;grid-template-columns:repeat(5,1fr);grid-auto-rows:max-content;align-content:start;height:auto;overflow:hidden auto}.tall .cell{width:auto;height:auto;aspect-ratio:4/5}.tall #film .first{margin-left:0}#work.tall{grid-template-rows:auto auto auto auto auto 1fr}.tall #arrivals{height:auto}#work.tall .stage{padding-left:12px}.tall #stop{justify-self:center}}
 /* Big letters: what doesn't fit scrolls, and the buttons at the bottom stay. */
 #home>*{flex-shrink:0}#empty{min-height:0;overflow-y:auto;justify-content:safe center;flex-shrink:1!important}#takes{flex-shrink:1!important}.nano div{flex:1 1 200px}#home h1{min-width:0}.chips button{height:auto;min-height:48px;padding:6px}

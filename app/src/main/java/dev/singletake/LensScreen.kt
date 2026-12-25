@@ -215,11 +215,11 @@ class LensScreen(c: Context, private val picture: View, private val does: Action
     private val phone = Key(c, true, { does.phone() }) { v, p ->
         v.drawRoundRect(2.5f, 7f, 21.5f, 20f, 3f, 3f, p); v.drawLine(8.5f, 7f, 10f, 4f, p); v.drawLine(10f, 4f, 14f, 4f, p); v.drawLine(14f, 4f, 15.5f, 7f, p); v.drawCircle(12f, 13.3f, 3.6f, p)
     }.apply { caption = "Phone"; contentDescription = "Phone camera" }
-    private val shutter = Shutter(c).apply { isClickable = true; isFocusable = true; contentDescription = "Record"; setOnClickListener { felt(); does.shutter() } }
+    private val shutter = Shutter(c).apply { isClickable = true; isFocusable = true; contentDescription = "Record"; isSoundEffectsEnabled = false; setOnClickListener { if (!filming) felt(); does.shutter() } }
     private val lenses = Choice(c, listOf(one, two), dp(48), dp(3))
     private val length = Choice(c, lengths.values.toList(), dp(48), dp(3))
-    /** Takes the place of the phone's camera while filming. */
-    private val more = Key(c, true, { does.longer() }) { v, p -> write(v, p, "+$MORE s", 12f, 16.7f, 13f) }.apply { contentDescription = "Film $MORE seconds longer"; visibility = INVISIBLE }
+    /** Takes the place of the phone's camera while filming. Without Android's click and the tick in the hand, as the microphone is on. */
+    private val more = Key(c, true, { does.longer() }) { v, p -> write(v, p, "+$MORE s", 12f, 16.7f, 13f) }.apply { contentDescription = "Film $MORE seconds longer"; visibility = INVISIBLE; isSoundEffectsEnabled = false; isHapticFeedbackEnabled = false }
     private val keys = listOf(close, quality, steadyKey, one, two, fit, phone, more) + lengths.values
     private val extras = listOf(close, quality, steadyKey, lenses, length, fit, phone)
 

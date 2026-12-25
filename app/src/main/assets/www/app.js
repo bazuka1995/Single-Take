@@ -16,7 +16,7 @@ window.fromApp = (event, d) => {
   if (event === 'unsure') { unsure.push(d.file); askUnsure(); }
   if (event === 'crashed') crashed(d.id);
   if (event === 'nanoProgress') showNano(d);
-  if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && t.id !== job?.id && !queue.some(q => q.id === t.id)) openTake(t); }
+  if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && open?.t.id !== t.id && t.id !== job?.id && !queue.some(q => q.id === t.id)) openTake(t); }
   if (event === 'filming') pauseMaking(d.on);
   if (event === 'hidden') { away = true; const v = playing(); stood = v?.dataset.kind === 'original' && v.paused ? v : null; quiet(); }
   if (event === 'shown') { away = false; if (missed) { missed = false; toast('You’d left the app, so all of your video is used'); } checkNano().then(askLater); if (screen === 'work' && $('seen').hidden) play($('source')); if (screen === 'take' && playing() !== stood) play(playing()); }
@@ -344,8 +344,8 @@ async function askLater() {
   asking = t.id; if (open?.t.id === t.id) showBy();
   let r = { v: null, says: 'the photos couldn’t be opened' };
   try { if (shots.length > 1) r = await askNano(await Promise.all(shots.map(i => small(url(t.id, i.name))))); } catch (e) { console.warn('later', e); }
-  // Not under someone's fingers: a new order would restart the clip they're watching or lose what they've selected.
-  const busy = () => open?.t.id === t.id && (picked || open.t.items[open.i]?.type === 'video');
+  // Not under someone's fingers: a new order would restart the clip they're watching, or lose what they've selected or how close they're looking.
+  const busy = () => open?.t.id === t.id && (picked || touch || near.k > 1 || open.t.items[open.i]?.type === 'video');
   while (r.v && busy()) await new Promise(r => setTimeout(r, 500));
   asking = '';
   // Things may have been saved or deleted meanwhile, so start from how the take is now.
@@ -398,7 +398,7 @@ async function work(front) {
         const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best, tune: it.tune, at: it.at };
         try { await write(id, item.name, it.blob); await write(id, item.thumb, it.thumb); } catch (e) { App.removeFiles(id, item.name + ',' + item.thumb); throw e; }
         job.items.splice(-1 - chosen.length, 0, item); writeMeta(job);
-        const c = cell(id, item); c.onclick = () => it.type === 'photo' ? peek(c, url(id, item.name)) : toast('You can play clips once the take is ready'); $('arrivals').append(c); $('arrivals').scrollLeft = 1e6;
+        const c = cell(id, item); c.onclick = () => it.type === 'photo' ? peek(c, url(id, item.name)) : toast('You can play clips once the take is ready'); $('arrivals').append(c); $('arrivals').scrollLeft = $('arrivals').scrollTop = 1e6;
       },
     });
     if (job.items.length < 2 + chosen.length) throw new Error('nothing');
@@ -550,7 +550,7 @@ function bar(v, still) {
   // Seeking again before the last one is done would never show anything.
   let wanted = null, held = false;
   const draw = () => { const s = wanted ?? v.currentTime; line.style.setProperty('--at', Math.min(1, s / long()) * 100 + '%'); at.max = long(); at.value = s; at.setAttribute('aria-valuetext', `${s.toFixed(1)} seconds`); };
-  const look = s => { v.pause(); wanted = Math.max(0, Math.min(s, long() - 0.03)); if (!v.seeking) v.currentTime = wanted; draw(); };
+  const look = s => { if (!v.duration) return; v.pause(); wanted = Math.max(0, Math.min(s, long() - 0.03)); if (!v.seeking) v.currentTime = wanted; draw(); };
   v.addEventListener('seeked', () => { if (wanted !== null && Math.abs(v.currentTime - wanted) > 0.02) { const s = wanted; wanted = null; v.currentTime = s; } else wanted = null; draw(); });
   const run = () => { if (!box.isConnected) return; draw(); if (!v.paused) requestAnimationFrame(run); };
   v.onplay = () => { $$.play.classList.add('on'); $$.play.setAttribute('aria-label', 'Pause'); run(); };
@@ -589,7 +589,8 @@ $('pager').addEventListener('touchmove', e => {
 }, { passive: false });
 $('pager').addEventListener('touchend', e => {
   if (e.touches.length) { if (touch) touch = { ...fingers(e), was: near, moved: true }; return; }
-  const t = touch, now = Date.now(); touch = null; if (!t || t.moved || picked || !photo()) return;
+  const t = touch, now = Date.now(); touch = null; if (!t || t.moved || !photo()) return;
+  if (picked) { if (near.k > 1) flip(open.t.items[open.i]); return; } // As it fits, the click does it.
   if (now - tapped > 300) { tapped = now; return; }
   tapped = 0; const k = near.k > 1 ? 1 : Math.max(2, $('pager').clientHeight / photo().offsetHeight); closer(k, -t.x * (k - 1), -t.y * (k - 1));
 });
@@ -655,7 +656,7 @@ function copies(items) {
   const made = items.filter(i => i.kind !== 'original'), n = made.length, left = made.filter(i => !i.saved).length;
   const kept = items.filter(i => i.saved).length;
   if (!left) return !kept ? '' : kept === 1 ? 'The copy in your gallery stays there.' : 'The copies in your gallery stay there.';
-  if (left === n && n === items.length) return n === 1 ? 'It isn’t saved to your gallery.' : 'They aren’t saved to your gallery.';
+  if (picked && left === n && n === items.length) return n === 1 ? 'It isn’t saved to your gallery.' : 'They aren’t saved to your gallery.';
   return n === 1 ? `The ${made[0].type === 'photo' ? 'photo' : 'clip'} isn’t saved to your gallery.` : left === n ? `None of the ${n} photos and clips are saved to your gallery.` : `${left} of the ${n} photos and clips ${left === 1 ? 'isn’t' : 'aren’t'} saved to your gallery.`;
 }
 async function removeItems(items) {
@@ -664,7 +665,7 @@ async function removeItems(items) {
   if (original && t.done === false) return toast('The original is needed to finish this take');
   if (original && items.length < t.items.length && extra?.id === t.id) return toast('The original is needed for the clip being made');
   const [now] = await nowSaved([t]), real = now.items.filter(n => items.some(i => i.name === n.name));
-  if (open?.t !== t || !picked || saving.has(t.id)) return;
+  if (open?.t !== t || picked !== items || answer || saving.has(t.id)) return; // Something else is ticked or being asked by now.
   const only = original && t.camera && !real.find(i => i.kind === 'original').saved, one = items.length === 1, all = items.length === t.items.length;
   // The wide-angle video goes with the original it was filmed beside.
   const wide = (all || original) && t.wide, lost = wide && !now.wide.saved;
@@ -722,7 +723,7 @@ async function freeSpace() {
   while (answer) await new Promise(r => setTimeout(r, 300));
   if (!$('opts').open) return say('');
   const n = plan.length, lose = plan.filter(p => p.items.length).length, total = l => size(l.reduce((n, p) => n + p.bytes, 0));
-  const after = !lose ? 'Photos and clips stay. Only wide-angle videos go.' : `Photos and clips stay, but ${lose < n ? (lose === 1 ? 'one of them' : `${lose} of them`) : n === 1 ? 'that take' : 'those takes'} can no longer show the original video or make more from it.`;
+  const after = !lose ? 'Photos and clips stay. Only wide-angle videos go.' : `Photos and clips stay, but ${lose < n ? (lose === 1 ? 'one of the takes' : `${lose} of the takes`) : n === 1 ? 'that take' : 'those takes'} can no longer show the original video or make more from it.`;
   const yes = await confirm(`Free up ${total(plan)} from ${some(n)}? ${after} The videos in your gallery will be the only copies.`, 'Not now', 'Free up');
   if (!yes) return say('');
   const done = []; let failed = false;
@@ -954,9 +955,9 @@ $('saveAll').onclick = async () => {
 };
 /** Asks, then deletes whole takes: the bin in a take, or those ticked on the home screen. */
 async function removeTakes(takes) {
-  const busy = () => takes.some(t => saving.has(t.id)), at = screen, id = open?.t.id;
+  const busy = () => takes.some(t => saving.has(t.id)), ticks = () => [...ticked || []].sort().join(), at = screen, id = open?.t.id, was = ticks();
   if (busy()) return toast('Still saving to your gallery');
-  takes = await nowSaved(takes); if (screen !== at || open?.t.id !== id || busy()) return;
+  takes = await nowSaved(takes); if (screen !== at || open?.t.id !== id || ticks() !== was || answer || busy()) return;
   const unsaved = t => t.camera && t.items.some(i => i.kind === 'original' && !i.saved), wide = t => t.wide && !t.wide.saved;
   const [t] = takes, one = takes.length === 1, lost = takes.filter(t => unsaved(t) || wide(t)).length;
   const warning = !lost ? '' : one ? gone(unsaved(t), wide(t))

@@ -116,14 +116,28 @@ with sync_playwright() as p:
     start(''); arrive(NEW%'true'); js("_no('nothing')"); wait(400); check('one that failed has no picture',js('_ended'),['new','Nothing could be made from that video.',''])
     start(at=2); js("document.querySelector('.page:last-child video').currentTime=1"); tap('#grab'); js('_kept()'); wait(400); check('so does a frame that’s kept',type([i for i in meta()['items'] if i['kind']=='kept'][0].get('at')) in (int,float),True)
 
+    # Favourites have a row of their own.
+    js("localStorage.clear()"); pg.reload(); pg.wait_for_function('window._ready'); js("for(let i=1;i<=6;i++)take('f'+i,{star:true,created:i*1e10,taken:i*1e10});for(let i=1;i<=4;i++)take('n'+i,{created:i,taken:i});0"); js("fromApp('open',{id:'f1'});goBack()"); wait()
+    row=lambda: js("[document.querySelectorAll('.favs').length,document.querySelectorAll('.favs .take').length,document.querySelectorAll('#takes>.take').length,document.querySelector('#takes').firstElementChild.className,Math.round(document.querySelector('.favs')?.scrollLeft)]"); check('favourites are in one row at the top',row(),[1,6,4,'day',0]); js("document.querySelector('.favs').scrollLeft=200"); js("fromApp('open',{id:'n1'});goBack()"); wait(); check('which stays where it was',row()[4],200)
+
     # What a question before deleting says about the gallery, which is asked first.
     MIX="take('a',{kinds:['best','crop','highlight','original'],saved:['crop','original']})"; q=lambda s,do: (start(s,0),do(),said())[2]; bin_=lambda: tap('#bin'); T='Delete “Take a”? '
     check('nothing of it is saved',q("take('a',{saved:['original']})",bin_),T+'None of the 2 photos and clips are saved to your gallery.'); check('some of it isn’t',q(MIX,bin_),T+'2 of the 3 photos and clips aren’t saved to your gallery.'); check('all of it is',q(ALL,bin_),T+'The copies in your gallery stay there.')
     check('all of it was, but one has gone from the gallery',q(ALL+";_gone=['02-crop.jpg']",bin_),T+'1 of the 3 photos and clips isn’t saved to your gallery.')
     check('the recording’s copy has gone, so this is the last one',['The recording isn’t in your gallery' in q(ALL+";_gone=['original.mp4']",bin_),'gone for good' in said()],[True,True]); no(); check('and Keep keeps it',len(files()),4)
+    check('the same for the wide-angle video',q(ALL+";_gone=['wide.mp4']",bin_),T+'The wide-angle video isn’t in your gallery, so it will be gone for good. The copies in your gallery stay there.')
+    check('without its original it says what isn’t saved',q("take('a',{kinds:['best','crop','highlight']})",bin_),T+'None of the 3 photos and clips are saved to your gallery.')
     check('if the gallery can’t tell, what the app knows counts',q(ALL+';_cant=1',bin_),T+'The copies in your gallery stay there.')
     start(ALL+";_gone=['02-crop.jpg']",1); tap('#select'); tap('#saveAll'); check('the same for one photo',said(),'Delete this photo? It isn’t saved to your gallery.'); no(); see(3); tap('#film .cell >> nth=1'); tap('#film .cell >> nth=3'); tap('#saveAll'); check('and for the original',said(),'Delete the original video? The copy in your gallery stays there. This take can’t make more after that.')
     start(ALL+';_hold=1',0); tap('#bin'); check('it waits for the gallery',asks(),False); js('goBack()'); js('_look()'); wait(); check('and asks nothing once you’ve left',[asks(),screen()],[False,'home']); start(ALL+';_hold=1',0); tap('#bin'); wait(3200); check('but never for longer than three seconds',[asks(),said()],[True,T+'The copies in your gallery stay there.'])
+    # Something else may be ticked or asked by the time the gallery answers.
+    late=lambda: (js('_look()'),wait())[1]; ticks=lambda *n: [(pg.locator('#film .cell').nth(k).tap(),wait(60)) for k in n]
+    start(ALL+';_hold=1',0); tap('#select'); tap('#saveAll'); ticks(1,0); late(); check('nor about a photo that isn’t ticked any more',asks(),False); tap('#saveAll'); js('window._one=_look;0'); tap('#saveAll'); js('_one()'); wait(); check('but it does about the one that is',said(),'Delete this photo? The copy in your gallery stays there.'); yes(); check('and only that goes',files(),['01-best.jpg','03-highlight.mp4','original.mp4']); tap('#select'); late(); check('a second tap on Delete asks nothing later on',asks(),False)
+    start(ALL+';_hold=1',0); tap('#select'); tap('#saveAll'); tap('#select'); late(); check('nor after Done',asks(),False)
+    start(ALL+';_hold=1',0); tap('#bin'); js("fromApp('unsure',{file:'r1.mp4'})"); wait(); late(); check('another question isn’t replaced',said().startswith('There’s a recording'),True); yes(); check('so its button does what it says',[files('a')!=[],js("L.filter(x=>x.startsWith('recording'))")],[True,['recording r1.mp4 true']])
+    start(ALL,0); tap('#saveAll'); no(); tap('#saveAll'); check('All saved can be tapped again after Not now',asks(),True)
+    two=lambda: (start(ALL+";take('b');_hold=1"),js("document.querySelector('.take').dispatchEvent(new PointerEvent('pointerdown',{isPrimary:true,button:0,bubbles:true}))"),wait(600),js("document.querySelector('.take').dispatchEvent(new PointerEvent('pointerup',{bubbles:true}))"),pg.locator('.take').nth(1).tap(),wait(),tap('#drop'))
+    two(); pg.locator('.take').nth(1).tap(); wait(3300); check('nor about takes that aren’t ticked any more',[text('#name'),asks()],['1 selected',False]); two(); tap('#untick'); wait(3300); check('nor after Cancel',[text('#name'),asks()],['Single Take',False])
 
     # Opened again before something slow is done.
     start(at=2); tap('#grab'); js('goBack()'); js("fromApp('open',{id:'a'})"); wait(); js('_kept()'); wait(400); check('a frame kept meanwhile is in the list and on the screen',[kinds(),pg.locator('#film .cell').count()],[['best','best','kept','original'],4])
@@ -135,6 +149,7 @@ with sync_playwright() as p:
     video="document.querySelector('.page:last-child video')"; start(at=2); js(video+".pause()"); js("fromApp('hidden',{});fromApp('shown',{})"); check('a paused original stays paused',js(video+".paused"),True)
     js(video+".play()"); js("fromApp('hidden',{})"); check('one that was playing stops',js(video+".paused"),True); js("fromApp('shown',{})"); check('and goes on',js(video+".paused"),False)
     tap('#slowHere'); js("fromApp('hidden',{});_clip()"); wait(600); js("fromApp('shown',{})"); check('a clip that arrived meanwhile plays',js("document.querySelectorAll('.page')[2].querySelector('video').paused"),False)
+    js("fromApp('open',{id:'a'})"); wait(); check('and its notification leaves it on the screen',text('#label'),'Your slow motion')
 
     # Something arriving while someone is busy.
     start(at=0); tap('#select'); pg.locator('#film .cell').nth(1).tap(); arrive(NEW%'true'); check('a video that arrives doesn’t end choosing',[screen(),text('#takeTitle')],['take','2 selected'])
