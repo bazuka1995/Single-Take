@@ -139,6 +139,13 @@ adb shell ls "'/sdcard/DCIM/Single Take'" | tr -d '\r' | grep -qx "$PHOTO" || { 
 tap "All saved"; sleep 4; shot 4b-there; spot "Save again"; grep -q 'still in your phone' ui.xml || { echo "Missing: that they're all still there"; exit 1; }
 tap "Not now" || { echo "Missing: a way out of the question"; exit 1; }
 sleep 2; [ "$(gallery)" -eq "$SAVED" ] || { echo "Missing: nothing saved after Not now"; exit 1; }
+# Google Photos only edits what's in the gallery. A clip has to open in its editor, straight away or after choosing the app.
+G=com.google.android.apps.photos; for x in READ_MEDIA_IMAGES READ_MEDIA_VIDEO POST_NOTIFICATIONS ACCESS_MEDIA_LOCATION; do adb shell pm grant $G android.permission.$x; done
+tap "Clips, [0-9]*"; sleep 3; tap "Edit" || { echo "Missing: the edit button"; exit 1; }
+sleep 6; shot 4c-edit; top | grep -q "$G" || tap Photos
+for i in $(seq 1 10); do sleep 3; top | grep -q "$G/.*ditor" && break; done; shot 4d-editor; echo "On top after Edit: $(top)"
+top | grep -q "$G/.*ditor" || { echo "Missing: Google Photos' editor after Edit"; adb logcat -d | grep -E "START u0|Toast" | tail -8 | cut -c1-300; exit 1; }
+adb shell am force-stop $G; sleep 2; adb shell am start -W -n $P/.MainActivity --es open "$ID"; sleep 6
 tap "Share"; sleep 5; shot 5-share; echo "On top after Share: $(adb shell dumpsys activity activities | grep -m1 -i "topResumedActivity" | tr -d "\r")"; adb shell input keyevent BACK
 adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime chromium cr_MediaCodecBridge > tryout/log.txt
 echo "$T" > tryout/take.json

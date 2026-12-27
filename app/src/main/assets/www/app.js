@@ -909,7 +909,13 @@ $('versionGo').onclick = () => {
 $('version').onclose = () => { if (screen === 'take' && playing()?.loop) play(playing()); };
 
 $('share').onclick = () => App.share(open.t.id, (picked || [open.t.items[open.i]]).map(i => i.name).join(','));
-$('edit').onclick = () => { quiet(); App.edit(open.t.id, (picked || [open.t.items[open.i]])[0].name); };
+/** Editing apps want the copy in the gallery, so one without it is saved first. */
+$('edit').onclick = async () => {
+  const { t } = open, it = (picked || [t.items[open.i]])[0]; if (saving.has(t.id)) return toast('Still saving to your gallery');
+  quiet(); saving.add(t.id); const slow = setTimeout(toast, 1500, 'Saving it to your gallery first'), how = await ask('edit', t.id, it.name, String(t.taken || t.created)); clearTimeout(slow); saving.delete(t.id);
+  if (!how) return toast('That couldn’t be saved to your gallery, and only what’s there can be edited. Your phone may be low on space.');
+  if (how === 'saved') { noteSaved(t.id, [it.name]); toast('Saved to your gallery first, so it can be edited'); }
+};
 /** Takes whose items are being copied to the gallery, so they can't be deleted halfway. */
 const saving = new Set();
 async function save(items) {
@@ -917,11 +923,16 @@ async function save(items) {
   if (saving.has(open.t.id)) return toast('Still saving to your gallery');
   const b = [$('save'), $('saveAll')], { t } = open; b.forEach(x => x.disabled = true); saving.add(t.id);
   const names = (await ask('save', t.id, items.map(i => i.name).join(','), String(t.taken || t.created))).split(','); b.forEach(x => x.disabled = false); saving.delete(t.id);
-  const n = items.filter(i => names.includes(i.name)).length, now = n && current(t.id);
-  if (now) { for (const i of [...now.items, now.wide]) if (i && names.includes(i.name)) i.saved = true; put(now); }
+  const n = items.filter(i => names.includes(i.name)).length; if (n) noteSaved(t.id, names);
   drawSaved();
   toast(n === items.length ? (n === 1 ? 'Saved to your gallery' : `Saved ${n} items to your gallery`) : n ? `Saved ${n} of ${items.length}. Your phone may be low on space.` : "Couldn't save. Your phone may be low on space.");
   return n === items.length;
+}
+/** Writes down which items of a take are in the gallery now. */
+function noteSaved(id, names) {
+  const now = current(id); if (!now) return;
+  for (const i of [...now.items, now.wide]) if (i && names.includes(i.name)) i.saved = true;
+  put(now); drawSaved();
 }
 /** Which of these, saved before, are no longer in the gallery. Null if it can't tell, and undefined if there's nothing to go on with. */
 let looking = false;

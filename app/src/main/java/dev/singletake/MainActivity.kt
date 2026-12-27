@@ -166,9 +166,8 @@ class MainActivity : ComponentActivity() {
         runCatching { camera.launch(intent) }.onFailure { capture = null; file.delete(); Studio.problem("No camera app answered.") }
     }
 
-    /** Opens one item in an editing app, which saves its own copy. */
-    fun edit(id: String, name: String) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.files", Studio.takes.file(id, name))
+    /** Opens this copy in the gallery in an editing app, which saves its own. */
+    fun edit(uri: Uri, name: String) {
         val intent = Intent(Intent.ACTION_EDIT).setDataAndType(uri, Takes.mimeOf(name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.clipData = ClipData.newRawUri("", uri)
         runCatching { startActivity(Intent.createChooser(intent, null)) }.onFailure { Studio.problem("No app on this phone can edit that.") }

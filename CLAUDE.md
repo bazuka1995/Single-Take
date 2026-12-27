@@ -211,6 +211,10 @@ Not tested anywhere, so suspect these first:
   while it's busy, or its timers slow to a crawl. The service can only start while the app is on screen, so the page calls `working('')` only when nothing is queued.
 - **Swiping the app away doesn't end the work** (`leave` and `attach` in `Studio.kt`; `stopWithTask` is false). Android spares a swiped app that has a foreground service, so
   everything waiting has to keep that same one going. The next screen gets the page as it is, also when Android itself recreates the screen. With nothing being made the page goes with the screen, as before.
+- **A take that hangs can still be ended**: *Stop* in the notification lets the page go without asking it (`halt`), as swiping the app away used to, and a page that has said nothing for
+  10 minutes is replaced when the app is swiped away or opened again (`stuck`). The page's own Stop only sets a flag.
+- **Edit opens the copy in the gallery**, and makes one if there's none (`edit` in `Studio.kt`). Google Photos refuses anything from the app's own files, photos and clips alike ("Video editing is not
+  supported for the specified video file"): tried on the emulator in Dec 2026 with five files both ways. `ci/try.sh` opens a clip in its editor.
 - **A page without a screen gets a display of its own** (`OwnDisplay`): once it has been in a window and isn't any more, Chromium calls it hidden whatever `Page` says. It's a `Presentation`
   on a private virtual display, which needs no permission, as big as the last screen. It has no surface: Android then sees a display that's off, just like a locked phone's, and nothing is drawn. If it can't be made, the page goes on slowly without.
 - **The WebView's context is a `MutableContextWrapper`**: the screen, or the app when there's none, or the closed screen stays in memory. Take the page out of its window first and change the context after, as the WebView signs off from whatever it signed up with.

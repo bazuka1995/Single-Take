@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.OsConstants
 import android.util.Base64
@@ -106,7 +107,7 @@ object Studio {
     private var shown = false
     /** The two-lens camera is open. What it recorded comes back as a result, so it isn't to be asked about as well. Nothing is made meanwhile. */
     var filming = false
-        set(on) { field = on; send("filming", JSONObject().put("on", on)) }
+        set(on) { field = on; life = SystemClock.elapsedRealtime(); send("filming", JSONObject().put("on", on)) }
     /** Leftover recordings weren't asked about, because the camera was open. */
     private var skipped = false
     /** For the emulator, which has no second lens. */
@@ -114,11 +115,16 @@ object Studio {
 
     /** Whether there's work that should carry on when the person leaves the app, or swipes it away. */
     private val busy get() = copies > 0 || handed || working != ""
+    /** When the page last said how far it is. */
+    private var life = 0L
+    /** Whether it has been silent for so long that it must be stuck: swiping the app away or opening it again then gives a new page. A whole take needs about three minutes. */
+    private val stuck get() = working != "" && copies == 0 && !filming && SystemClock.elapsedRealtime() - life > 10 * 60_000
 
     // ---------- The screen ----------
     /** Puts the page on [a]: the one that's there, just as it is, or else a new one. [camera] is whether the two-lens camera was open when Android closed the screen before this one. */
     fun attach(a: MainActivity, camera: Boolean) {
         screen = a
+        if (stuck) drop("stuck")
         page?.let { move(it, a); Report.add(if (own != null) "page: back on screen" else "page: on a new screen") }
         own?.close(); own = null
         page?.let(::place) ?: startPage()
@@ -137,6 +143,7 @@ object Studio {
         p?.let { move(it, null) }
         if (a.isFinishing) cameraGone()
         if (a.isChangingConfigurations) return // The next one is on its way.
+        if (stuck) drop("stuck")
         if (!busy) { Work.stop(app); return close() }
         Report.add(if (a.isFinishing) "swiped away while making" else "screen closed by Android while making")
         p?.let(::place)
@@ -172,6 +179,25 @@ object Studio {
 
     /** Makes the page's text as big as the phone's, and its background light or dark like the screen's. */
     fun suit() { val a = screen ?: return; page?.run { settings.textZoom = (a.resources.configuration.fontScale * 100).toInt(); setBackgroundColor(a.getColor(R.color.bg)) } }
+
+    /** Ends what's being made at once, by letting its page go. The take stays, not finished. */
+    private fun drop(why: String) { Report.add("page: let go while making, $why"); working = ""; handed = false; close() }
+
+    /** Stop was tapped in the notification. The page isn't asked, as it may be stuck. */
+    fun halt() {
+        if (working == "") return
+        drop("stopped"); renew(); keepGoing()
+    }
+
+    /** A new page after one that's gone. With nobody there, it's only for videos still being copied in: the next screen starts one otherwise. */
+    private fun renew() {
+        if (screen == null && copies == 0) return
+        startPage()
+        filming = filming // The new page doesn't know.
+        if (!shown) send("hidden", JSONObject()) // Or it plays the video to nobody.
+        crashed()
+        if (screen != null) { if (filming) skipped = true else offerRecordings() }
+    }
 
     /** Lets the page and its display go. */
     private fun close() {
@@ -293,7 +319,8 @@ object Studio {
                 Log.w("SingleTake", "import", e)
                 if (recording != null) skipped = true
                 val full = generateSequence<Throwable>(e) { it.cause }.any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
-                problem(if (e.message == "too long") "That video is too big. Trim it in your gallery app first." else if (full) "Your phone is out of space." + (if (recording != null) " Your recording is kept: free some up and open the app again." else "") else "That video couldn't be opened.")
+                val why = if (e.message == "too long") "That video is too big. Trim it in your gallery app first." else if (full) "Your phone is out of space." + (if (recording != null) " Your recording is kept: free some up and open the app again." else "") else "That video couldn't be opened."
+                problem(why); if (!shown) Work.ended(app, "", why)
             } finally { added?.let(takes::ready); recording?.let { copying.remove(it.name) }; copies--; keepGoing() }
         }
     }
@@ -344,7 +371,15 @@ object Studio {
             FileOutputStream(takes.file(id, name), append).use { it.write(Base64.decode(base64, Base64.DEFAULT)) }; true
         }.getOrElse { Log.w("SingleTake", "write", it); false }
         @JavascriptInterface fun share(id: String, names: String) = ui { screen?.share(id, names.split(',')) }
-        @JavascriptInterface fun edit(id: String, name: String) = ui { screen?.edit(id, name) }
+        /** Opens an item's copy in the gallery in an editing app, as Google Photos refuses anything else. Replies "there" or, if it had to be saved first, "saved", or "" if it couldn't be. */
+        @JavascriptInterface fun edit(call: String, id: String, name: String, taken: String) {
+            scope.launch(Dispatchers.IO) {
+                val there = runCatching { takes.copy(id, name) }.getOrNull()
+                val uri = there ?: runCatching { takes.saveToGallery(id, name, taken.toLong()) }.onFailure { Log.w("SingleTake", "save", it) }.getOrNull()
+                if (uri != null) ui { screen?.edit(uri, name) }
+                reply(call, if (there != null) "there" else if (uri != null) "saved" else "")
+            }
+        }
         /** Technical details for the report. Nothing about what's in a video. */
         @JavascriptInterface fun note(text: String) = Report.add(text)
         @JavascriptInterface fun shareReport() = ui { screen?.shareReport() }
@@ -379,11 +414,11 @@ object Studio {
         }
         /** The take being made, or "" when there's nothing left to do. The screen stays on meanwhile. */
         @JavascriptInterface fun working(id: String) = ui {
-            working = id; if (id != "") handed = false
+            working = id; life = SystemClock.elapsedRealtime(); if (id != "") handed = false
             keepGoing()
         }
         /** How far the take is, from 0 to 100, or -1 for no change. */
-        @JavascriptInterface fun progress(percent: Int, text: String) = ui { Work.progress(app, percent, text) }
+        @JavascriptInterface fun progress(percent: Int, text: String) = ui { life = SystemClock.elapsedRealtime(); Work.progress(app, percent, text) }
         /** A take came to an end. Someone who has left the app is told. */
         @JavascriptInterface fun ended(id: String, title: String, thumb: String) = ui { if (!shown) Work.ended(app, id, title, if (thumb == "") null else takes.file(id, thumb)) }
         @JavascriptInterface fun nanoStatus(call: String) { scope.launch(Dispatchers.IO) { reply(call, Nano.status()) } }
@@ -417,14 +452,7 @@ object Studio {
             if (view === page) {
                 val id = working; working = ""; handed = false; page = null
                 if (id != "") saved.edit().putString("crashed", id).apply()
-                // With nobody there, a new page is only for videos still being copied in. The next screen starts one otherwise.
-                if (screen != null || copies > 0) {
-                    startPage()
-                    filming = filming // The new page doesn't know.
-                    if (!shown) send("hidden", JSONObject()) // Or it plays the video to nobody.
-                    crashed()
-                    if (screen != null) { if (filming) skipped = true else offerRecordings() }
-                }
+                renew()
                 keepGoing()
                 if (id != "" && !shown) Work.ended(app, id, "That was too much for your phone")
             }

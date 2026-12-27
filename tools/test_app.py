@@ -11,7 +11,7 @@ window.blobs=0;const make=URL.createObjectURL,drop=URL.revokeObjectURL;URL.creat
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.endsWith('/take.json')).map(k=>JSON.parse(F[k]))),ready(){window._ready=1},remove(id){L.push('remove '+id);for(const k of Object.keys(F))if(k.startsWith(id+'/'))delete F[k]},
 buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,setLength(n){L.push('length '+n)},shareReport(){L.push('report')},recording(f,use){L.push('recording '+f+' '+use)},pick(){},
 nanoStatus(c){say(c,window._nano||'none')},nanoWarm(){},nanoAsk(c){L.push('nano');say(c,'BEST: 2\\nBAD: none\\nTITLE: A cat')},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(){},ended(...a){window._ended=a},
-share(id,n){L.push('share '+n)},edit(id,n){L.push('edit '+n)},save(c,id,n){L.push('save '+n);window._save=(got=n)=>say(c,got)},write(id,n,b,a){if(window._full||!F[id+'/take.json'])return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);return true},
+share(id,n){L.push('share '+n)},edit(c,id,n){L.push('edit '+n);if(window._edit!=='wait')say(c,window._edit??'there')},save(c,id,n){L.push('save '+n);window._save=(got=n)=>say(c,got)},write(id,n,b,a){if(window._full||!F[id+'/take.json'])return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);return true},
 writeMeta(id,j){if(window._full||!F[id+'/take.json'])return false;F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])},inGallery(c){say(c,{})},
 gone(c,id,n){L.push('gone '+n);const v=window._cant?null:n.split(',').filter(x=>(window._gone||[]).includes(x));window._hold?window._look=()=>say(c,v):say(c,v)}};
 window.take=(id,{kinds=['best','best','original'],saved=[],...rest}={})=>{const items=kinds.map((kind,n)=>{const v=['original','highlight','slow'].includes(kind),name=kind==='original'?'original.mp4':`0${n+1}-${kind}.${v?'mp4':'jpg'}`;F[id+'/'+name]='x';F[id+'/'+name+'-t.jpg']='x';
@@ -83,6 +83,12 @@ with sync_playwright() as p:
 
     # Sharing, editing and saving.
     start(at=1); tap('#share'); tap('#edit'); check('one item is shared and edited',js("L.filter(x=>/^(share|edit)/.test(x))"),['share 02-best.jpg','edit 02-best.jpg'])
+    # Editing goes by the copy in the gallery, so Android makes one if there's none.
+    done=lambda: js("JSON.parse(F['a/take.json']).items.filter(i=>i.saved).map(i=>i.name)")
+    start(at=1); tap('#edit'); wait(); check('editing what’s in the gallery says nothing more',[done(),seen('#toast')],[[],False])
+    js("_edit='saved'"); tap('#edit'); wait(); check('if it had to be saved first, it says so and knows',[done(),text('#toast'),text('#save')],[['02-best.jpg'],'Saved to your gallery first, so it can be edited','Saved'])
+    start(at=1); js("_edit=''"); tap('#edit'); wait(); check('if that fails, it says why nothing opens',[done(),'only what’s there can be edited' in text('#toast')],[[],True])
+    js("_edit='wait'"); tap('#edit'); tap('#save'); wait(); check('nothing else is saved meanwhile',[js("L.filter(x=>/^save/.test(x))"),text('#toast')],[[],'Still saving to your gallery'])
     tap('#select'); pg.locator('#film .cell').nth(0).tap(); wait(); tap('#share'); check('or the chosen ones, and Select begins with the one on screen',sorted(js("L.at(-1)").split(' ')[1].split(',')),['01-best.jpg','02-best.jpg'])
     start(at=0); tap('#saveAll'); js("_save('01-best.jpg')"); wait(); check('only what was saved is marked',[bool(i.get('saved')) for i in meta().get('items',[])],[True,False,False]); check('and it says so','Saved 1 of' in text('#toast'),True)
 

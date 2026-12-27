@@ -28,6 +28,8 @@ class Work : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Stop was tapped in the notification. There may be nothing left to stop.
+        if (intent?.action == STOP) { if (running != null) Studio.halt() else stopSelf(); return START_NOT_STICKY }
         val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
             else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         try {
@@ -62,6 +64,7 @@ class Work : Service() {
         private const val RUNNING = 1
         private const val READY = 2
         private const val FAILED = 3
+        private const val STOP = "stop"
         private var running: Work? = null
         private var text = ""
         private var percent = -1
@@ -119,6 +122,7 @@ class Work : Service() {
 
         private fun running(c: Context) = base(c, "working", "Making a take", NotificationManager.IMPORTANCE_LOW, null)
             .setContentTitle(text).setProgress(100, percent.coerceAtLeast(0), percent < 0)
+            .addAction(0, "Stop", PendingIntent.getService(c, 0, Intent(c, Work::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE))
             .setOngoing(true).setOnlyAlertOnce(true).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).build()
 
         private fun base(c: Context, channel: String, name: String, importance: Int, open: String?): NotificationCompat.Builder {

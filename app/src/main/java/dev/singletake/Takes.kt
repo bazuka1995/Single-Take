@@ -114,8 +114,8 @@ class Takes(private val context: Context) {
 
     fun deleteFiles(id: String, names: List<String>) = names.forEach { file(id, it).delete() }
 
-    /** Copies one item to DCIM/Single Take, dated when the video was filmed so the gallery files it there. */
-    fun saveToGallery(id: String, name: String, taken: Long) {
+    /** Copies one item to DCIM/Single Take, dated when the video was filmed so the gallery files it there. Gives its place there. */
+    fun saveToGallery(id: String, name: String, taken: Long): Uri {
         val file = file(id, name)
         val photo = name.endsWith(".jpg")
         if (photo) runCatching { stamp(file, taken) }.onFailure { Log.w("SingleTake", "date", it) }
@@ -135,24 +135,28 @@ class Takes(private val context: Context) {
         } catch (e: Throwable) {
             resolver.delete(uri, null, null); throw e
         }
+        return uri
     }
 
     /**
      * The size of this video if a copy that [saveToGallery] made is in the gallery now, as big and possible to open, or null.
      * Without permission to see other apps' videos, Android only lists our own.
      */
-    fun inGallery(id: String, name: String): Long? {
+    fun inGallery(id: String, name: String): Long? = if (copy(id, name) == null) null else file(id, name).length()
+
+    /** Where that copy is, for a photo too. */
+    fun copy(id: String, name: String): Uri? {
         val size = file(id, name).length()
         if (size == 0L) return null
         val ours = copyOf(id, name)
-        val videos = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val all = if (name.endsWith(".jpg")) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val which = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND $WHOLE"
-        context.contentResolver.query(videos, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME), which, arrayOf(Environment.DIRECTORY_DCIM + "/Single Take/"), null)?.use { row ->
+        context.contentResolver.query(all, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME), which, arrayOf(Environment.DIRECTORY_DCIM + "/Single Take/"), null)?.use { row ->
             while (row.moveToNext()) {
                 if (!ours.matches(row.getString(1).orEmpty())) continue
                 // The gallery's list can be behind, so the size comes from the file itself.
-                val there = runCatching { context.contentResolver.openFileDescriptor(ContentUris.withAppendedId(videos, row.getLong(0)), "r")?.use { it.statSize } }.getOrNull()
-                if (there == size) return size
+                val at = ContentUris.withAppendedId(all, row.getLong(0))
+                if (runCatching { context.contentResolver.openFileDescriptor(at, "r")?.use { it.statSize } }.getOrNull() == size) return at
             }
         }
         return null
