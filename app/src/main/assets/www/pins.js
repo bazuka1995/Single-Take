@@ -23,6 +23,7 @@ const last = p => +Math.min(p, video.duration - 0.03).toFixed(6);
 /** The pin that's shown, if any. */
 const here = () => now.pins.find(p => Math.abs(p - at()) <= ON);
 
+video.addEventListener('loadedmetadata', () => $('pins').classList.toggle('upright', video.videoHeight > video.videoWidth));
 /**
  * Shows this video at the moment `time`. `pins` are there already, `still` is its small picture and `busy` whether something else needs the video hardware: then its frames aren't read.
  * `keep` gets the pins after each change, `make` the pins and kinds, and `say` a message. Gives false if it can't be shown here.

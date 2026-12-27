@@ -822,7 +822,7 @@ async function makeExtra() {
     await rest();
     const t = list().find(t => t.id === x.id), original = t && originalOf(t);
     if (!original) throw new Error(t ? 'The original video isn’t in the app any more.' : 'stopped');
-    const blob = await (await read(t.id, original.name)).blob(), version = x.kind === 'highlight', shots = [];
+    const blob = await (await read(t.id, original.name)).blob(), version = x.kind === 'highlight', shots = [], when = [];
     // What a version and pinned moments both need.
     const both = {
       light: !!t.light, taken: t.taken, wide: (version || x.made) && t.wide && !off.has('wide') && { shift: t.wide.shift, get: async () => (await read(t.id, t.wide.name)).blob() },
@@ -831,11 +831,11 @@ async function makeExtra() {
     if (x.made) done = await makePinned(x, t, blob, both);
     else {
       // The best shots as they are now, so without any that were deleted.
-      if (version) for (const i of bests(t)) await read(t.id, i.name).then(r => r.blob()).then(b => shots.push(b), e => console.warn('shot', e));
+      if (version) for (const i of bests(t)) await read(t.id, i.name).then(r => r.blob()).then(b => { shots.push(b); when.push(i.at); }, e => console.warn('shot', e));
       // One the take doesn't have yet, or else not at this length.
       if (version && x.tune) x.song = nextSong(x.tune, songsIn(t, x.tune), songsIn(t, x.tune, x.size));
       const r = await makeClip(blob, {
-        ...x, ...both, shots, part: version ? t.part : null, moments: version ? await momentsOf(t.id) : null,
+        ...x, ...both, shots, when, part: version ? t.part : null, moments: version ? await momentsOf(t.id) : null,
         remember: text => write(t.id, MOMENTS, new Blob([text])).catch(e => console.warn('moments', e)),
       });
       const item = await addExtra(x, r); done = { ...r, item };

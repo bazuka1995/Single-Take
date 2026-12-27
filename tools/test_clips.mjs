@@ -14,10 +14,12 @@ for (const start of [0, 0.4]) for (const long of [0.8, 1, 1.9, 5, 60]) for (cons
 }
 
 let seed = 7; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647, shot = { shot: true };
-/** What the cut was up to v0.1.42, to see that a take still gets the same. */
+/** What the cut was up to v0.1.42, but for the room it leaves between moments since, to see that a take still gets the same. */
 function before(frames, duration, end, beat, shots) {
   const fps = 30, len = Math.max(2, Math.round(Math.min(1.8, Math.max(1, duration / 6)) / beat)) * beat, clips = [], parts = [];
-  while (clips.length < 4) { const s = E.busiest(frames, len, clips); if (!s) break; clips.push({ a: s.a, b: Math.min(s.b, end) }); }
+  const choose = room => { const got = []; while (got.length < 4) { const s = E.busiest(frames, len, got, room); if (!s) break; got.push({ a: s.a, b: Math.min(s.b, end) }); } return got.filter(c => c.b - c.a > 0.6); };
+  const apart = choose(Math.min(4, Math.max(0, (duration - 4 * len) / 4))), close = choose(0), cut = l => l.map(c => { const k = dim(frames, c); return k > 1 ? { ...c, a: Math.max(c.a, c.b - Math.floor((c.b - inside(frames, c)[k].t) / beat + 1e-6) * beat) } : c; }).filter(c => c.b - c.a > 0.6), sum = l => cut(l).reduce((n, c) => n + c.b - c.a, 0);
+  clips.push(...(cut(apart).length === cut(close).length && Math.abs(sum(apart) - sum(close)) < 0.4 ? apart : close));
   const photos = shots.slice(0, 3); let nth = 0;
   for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) { c.nth = nth++; parts.push(c); const shot = photos.shift(); if (shot) parts.push({ shot, a: 0, b: 2 * beat }); }
   let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
@@ -64,6 +66,30 @@ for (const long of [5, 6, 8, 10, 15, 20, 30, 60, 180]) for (const photos of [0, 
 for (const tune of Object.keys(TUNES)) for (const size of ['short', 'usual', 'long']) for (const long of [5, 5.5, 7, 8, 9, 12]) for (const dark of [0.4, 0.8, 1, 1.3, 1.6, 2]) for (let k = 0; k < 4; k++) {
   const frames = Array.from({ length: Math.round(long * 6) }, (_, i) => ({ t: (i + 0.5) / 6, action: (i + 0.5) / 6 < dark ? 0.02 * random() : 0.3 + 0.7 * random(), move: { amount: 0.03, x: 0.3, y: 0.6 }, faces: [], objects: [] }));
   const { parts } = E.cutPlan(frames, long, long, beatOf(tune), Array(3).fill(shot), size); is(`${tune}, ${size}, dark for ${dark} of ${long} s: opens on a picture`, parts.length > 1 && !parts[0].shot && parts.every(p => p.shot || dark - p.a < 0.34), JSON.stringify(parts.map(p => p.a)));
+}
+// A long video's moments aren't one stretch cut in pieces if another part is nearly as good, but a part that's a lot worse doesn't get in for that.
+{
+  const film = (level, long = 30) => { const frames = Array.from({ length: long * 6 }, (_, i) => ({ t: (i + 0.5) / 6, action: level((i + 0.5) / 6), move: { amount: 0.03, x: 0.3, y: 0.6 }, faces: [], objects: [] })); return E.cutPlan(frames, long, long, 0.5, []).parts; };
+  const touch = parts => parts.slice(1).filter((p, i) => p.a - parts[i].b < 0.4).length;
+  is('moments: not all from one stretch', touch(film(t => t > 4 && t < 14 ? 1 : 0.95)) === 0, JSON.stringify(film(t => t > 4 && t < 14 ? 1 : 0.95).map(p => p.a)));
+  const burst = film(t => t > 4 && t < 14 ? 1 : 0.6); is('moments: the good stretch still wins from a dull rest', burst.length === 4 && burst.every(p => p.a > 3.5 && p.b < 14.5), JSON.stringify(burst.map(p => p.a)));
+  // It gets worse and worse from 7 s on, faster or slower. So right after the one before, or a good deal later, but not a few frames later.
+  is('moments: no skipping a few frames', [0, 0.011, 0.012, 0.014, 0.016, 0.02, 0.1].map(k => E.busiest(Array.from({ length: 180 }, (_, i) => ({ t: i / 6, action: i / 6 < 5 ? 0 : 1 - k * Math.max(0, i / 6 - 7) ** 2 })), 2, [{ a: 5, b: 7 }], 4).a - 7).every(gap => gap < 1e-6 || gap >= 1));
+  is('moments: a short video still has four', film(t => t % 3 / 3, 8).length === 4);
+}
+// The best photos, but in the order they were taken, so that the film doesn't jump back. Without times they stay as they were.
+{
+  const frames = Array.from({ length: 180 }, (_, i) => ({ t: (i + 0.5) / 6, action: 0.5 + 0.5 * Math.sin(i / 9), move: { amount: 0.03, x: 0.3, y: 0.6 }, faces: [], objects: [] })), of = ts => ts.map((t, i) => ({ i, f: { t } }));
+  const seen = (shots, size, long = 30) => E.cutPlan(frames.slice(0, long * 6), long, long, 0.5, shots, size).parts.filter(p => p.shot).map(p => p.shot.i).join();
+  is('photos: the best three, by time', seen(of([20, 12, 3, 1, 2])) === '2,1,0', seen(of([20, 12, 3, 1, 2]))); is('photos: the best two in a short one', seen(of([20, 12, 3, 1, 2]), 'short') === '1,0');
+  for (let k = 0; k < 300; k++) for (const size of ['short', 'usual', 'long']) {
+    const shots = of(Array.from({ length: 5 }, () => random() * 30)), { parts } = E.cutPlan(frames, 30, 30, 0.5, shots, size), all = parts.filter(p => p.shot).map(p => p.shot.f.t), most = { short: 2, usual: 3, long: 5 }[size], name = `photos: ${size}, ${shots.map(s => s.f.t.toFixed(1))}`;
+    is(name + ': all of them, by time', all.length === Math.min(most, parts.filter(p => !p.shot).length) && all.every((t, i) => !i || t >= all[i - 1]) && !parts.some((p, i) => p.shot && (!i || parts[i - 1].shot)));
+    // Only where several follow the same moment does one come before a later moment than its own.
+    is(name + ': the last one after what it followed', all.at(-1) < parts[0].a || parts.slice(parts.findLastIndex(p => p.shot)).every(p => p.shot || p.a > all.at(-1)), JSON.stringify(parts.map(p => p.shot ? [p.shot.f.t] : p.a)));
+  }
+  is('photos: without times as given', seen(of([20, undefined, 3])) === '0,1,2'); const { parts } = E.cutPlan(frames.slice(0, 15), 2.5, 2.5, 0.5, of([2, 1, 0.5]), 'usual');
+  is('photos: with two moments it is the best two', parts.filter(p => p.shot).map(p => p.shot.i).join() === '1,0', JSON.stringify(parts.map(p => [p.a, p.shot?.i])));
 }
 // A lens that's covered at first, in a video too short to choose from.
 for (const tune of Object.keys(TUNES)) {

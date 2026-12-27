@@ -618,8 +618,9 @@ async function encodeAs(kind, w, h, fps, draw, audio, loose) {
   } catch (e) { await output.cancel().catch(() => {}); throw e; }
 }
 
-/** The most eventful stretch of the given length. */
-export function busiest(frames, len, avoid = []) {
+/** The most eventful stretch of the given length. With `room` (seconds), one closer than that to those in `avoid` counts for less, up to 15%.
+ * Under a second nothing is gained: a moment that goes straight on is better than one that skips a few frames. */
+export function busiest(frames, len, avoid = [], room = 0) {
   let best = null;
   const last = frames[frames.length - 1].t;
   for (const f of frames) {
@@ -627,8 +628,8 @@ export function busiest(frames, len, avoid = []) {
     if (b > last + 0.2 && best) break;
     if (avoid.some(s => a < s.b && b > s.a)) continue;
     const inside = frames.filter(x => x.t >= a && x.t < b);
-    const s = inside.reduce((n, x) => n + x.action, 0) / inside.length;
-    if (!best || s > best.s) best = { a, b, s };
+    const s = inside.reduce((n, x) => n + x.action, 0) / inside.length, gap = Math.min(room, ...avoid.map(o => Math.max(a - o.b, o.a - b))), worth = room ? s * (gap < Math.min(1, room) ? 0.85 : 0.85 + 0.15 * gap / room) : s;
+    if (!best || worth > best.worth) best = { a, b, s, worth };
   }
   return best;
 }
@@ -800,18 +801,27 @@ const TRANSITIONS = [
 const SIZES = { short: [3, 0.7, 2], usual: [4, 1, 3], long: [8, 1, 5] };
 /** Which moments and photos, in order, and when each comes. Everything lasts a whole number of beats. */
 export function cutPlan(frames, duration, end, beat, shots, size = 'usual') {
-  const [many, share, pics] = SIZES[size], fps = 30, len = Math.max(2, Math.round(share * clamp(duration / 6, 1, 1.8) / beat)) * beat, clips = [], parts = [];
+  const [many, share, pics] = SIZES[size], fps = 30, len = Math.max(2, Math.round(share * clamp(duration / 6, 1, 1.8) / beat)) * beat, parts = [];
   // A few seconds hardly hold more than three moments anyway, so then a short one has two.
   const wanted = size === 'short' && duration < 8 ? 2 : many;
-  // Fewer moments rather than one that's black or a blur.
-  let top = 0;
-  while (clips.length < wanted) { const s = busiest(frames, len, clips); if (!s || s.s < 0.2 * top) break; top ||= s.s; clips.push({ a: s.a, b: Math.min(s.b, end) }); }
-  // One that begins black or as a blur begins later, by whole beats.
   const dull = 0.1 * Math.max(...frames.map(f => f.action));
-  for (const c of clips) { const f = frames.filter(f => f.t >= c.a && f.t < c.b), k = f.findIndex(f => f.action >= dull); if (k > 1) c.a = Math.max(c.a, c.b - Math.floor((c.b - f[k].t) / beat + 1e-6) * beat); }
-  const photos = shots.slice(0, pics); let nth = 0, had = frames[0].t;
-  for (const c of clips.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a)) {
-    const shot = photos.shift(), beats = (c.b - c.a) / beat, short = (Math.ceil(beats - 0.01) - beats) * beat;
+  const choose = room => {
+    const got = []; let top = 0;
+    // Fewer moments rather than one that's black or a blur.
+    while (got.length < wanted) { const s = busiest(frames, len, got, room); if (!s || s.s < 0.2 * top) break; top ||= s.s; got.push({ a: s.a, b: Math.min(s.b, end) }); }
+    // One that begins black or as a blur begins later, by whole beats.
+    for (const c of got) { const f = frames.filter(f => f.t >= c.a && f.t < c.b), k = f.findIndex(f => f.action >= dull); if (k > 1) c.a = Math.max(c.a, c.b - Math.floor((c.b - f[k].t) / beat + 1e-6) * beat); }
+    return got.filter(c => c.b - c.a > 0.6).sort((a, b) => a.a - b.a);
+  };
+  // Rather one from elsewhere that's nearly as good than the next piece of the same stretch, if the video is long enough to choose. Only if they're as many and as long, or a
+  // short video loses one and the lengths no longer differ.
+  const apart = choose(clamp((duration - many * len) / many, 0, 4)), close = choose(0), sum = l => l.reduce((n, c) => n + c.b - c.a, 0), used = apart.length === close.length && Math.abs(sum(apart) - sum(close)) < 0.4 ? apart : close;
+  const photos = shots.slice(0, Math.min(pics, used.length)); let nth = 0, had = frames[0].t;
+  // The best photos, but in the order they were taken, each after the moment it belongs to or came after. Those from older takes have no time.
+  const after = photos.map((_, i) => i);
+  if (photos.every(p => p.f?.t != null)) { photos.sort((a, b) => a.f.t - b.f.t); for (let i = photos.length - 1; i >= 0; i--) after[i] = Math.max(i, Math.min(used.filter(c => c.a <= photos[i].f.t).length, after[i + 1] ?? used.length) - 1); }
+  for (const c of used) {
+    const shot = photos[after.indexOf(nth)], beats = (c.b - c.a) / beat, short = (Math.ceil(beats - 0.01) - beats) * beat;
     // One cut off by the end of the video begins a little earlier, if nothing is in the way, or the photo after it comes off the beat.
     if (shot && short > 0.02 && c.a - short >= had && frames.every(f => f.action >= dull || f.t < c.a - short - 0.1 || f.t >= c.a)) c.a -= short;
     had = c.b; c.nth = nth++; parts.push(c);
@@ -999,7 +1009,8 @@ TITLE: <what is happening, in 2 to 5 plain words>`;
 
 /** Reads Nano's reply. Anything that doesn't make sense is ignored. */
 export function readVerdict(text, n) {
-  const line = k => (new RegExp(`${k}\\W*[:：]\\s*(.+)`, 'i').exec(text || '') || [])[1] || '';
+  // After an empty "BAD:" comes the next label, and a number in the title isn't a photo.
+  const line = k => (new RegExp(`${k}[^\\w\\n]*[:：]\\s*(?![^\\w\\n]*(?:BEST|BAD|TITLE)[^\\w\\n]*[:：])(.+)`, 'i').exec(text || '') || [])[1] || '';
   const nums = s => (s.match(/\d+/g) || []).map(Number).filter(x => x >= 1 && x <= n).map(x => x - 1);
   const best = nums(line('BEST'))[0];
   if (best == null) return null;
@@ -1120,11 +1131,11 @@ export async function grab(blob, time) {
 
 /**
  * One more clip for a take that's done. `kind` is 'slow' or 'boomerang', around the time `at`, or 'highlight': another version of that, with this
- * `tune` ('' for none), `song` and `size`. `shots` are the photos for it and `moments` what `readMoments` gave; without that the video is looked at again
+ * `tune` ('' for none), `song` and `size`. `shots` are the photos for it, `when` their times if they're known, and `moments` what `readMoments` gave; without that the video is looked at again
  * and `remember` gets the text to keep. `had` is the tune and size of the version it comes from. Fails with 'stopped' after stop().
  * `part` is the stretch the take was made from, as in `open`. A chosen moment can be anywhere in the video, so it has none.
  */
-export async function makeClip(blob, { kind, at = 0, tune = '', song = 0, size = 'usual', had = {}, shots = [], moments = null, remember = async () => {}, light = false, wide = null, part = null, taken = null, progress = () => {} }) {
+export async function makeClip(blob, { kind, at = 0, tune = '', song = 0, size = 'usual', had = {}, shots = [], when = [], moments = null, remember = async () => {}, light = false, wide = null, part = null, taken = null, progress = () => {} }) {
   progress = living(progress); await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
   const src = await open(blob, part), longest = light ? 1280 : 1920;
   let from = 0.03, told = -1; const tell = p => { const all = from + (1 - from) * p; if (all - told > 0.01) progress(told = all); };
@@ -1139,7 +1150,7 @@ export async function makeClip(blob, { kind, at = 0, tune = '', song = 0, size =
     const long = lengths(A, tune, shots.length), fits = long[size] != null, note = `Your video is too short for a ${size === 'long' ? 'longer' : 'shorter'} version`;
     if (!fits && tune === had.tune) throw new Error(note + '.');
     const W = wide && !light ? await openWide(wide, part) : null, nobody = { faces: [], objects: [], move: { amount: 0 } };
-    counting = { tell }; const r = await highlights(src, A, longest, shots.map(blob => ({ blob, f: nobody })), tune, W, fits ? size : 'usual', song);
+    counting = { tell }; const r = await highlights(src, A, longest, shots.map((blob, i) => ({ blob, f: { ...nobody, t: when[i] } })), tune, W, fits ? size : 'usual', song);
     return { blob: r.blob, thumb: r.poster, size: fits ? size : 'usual', note: fits ? '' : note + ', so it’s the usual length' };
   } finally { counting = null; }
 }

@@ -21,6 +21,7 @@ Not tested anywhere, so suspect these first:
 - leaving the camera with the power button, and whether messages really stay silent while filming
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
 - the picture in the notification, the volume buttons, *+5 s*, the ticks in the hand, two fingers on a 4K photo, and how fast the original's row of frames fills on a phone
+- the new order and spread of the Highlights (Dec 2026) on the developer's own videos, and the wider pin screen on the real unfolded phone
 - pinning moments on a phone: scrubbing a 4K video, how long a batch takes, and whether what it learns makes any take better (that's only been tried with made-up numbers)
 - trimming, extra clips and other Highlights versions on a phone, and the app icon's Record shortcut from a real launcher
 - the made slow motion frames (`between.js`) on a real GPU, and the heat stop on a hot phone
@@ -191,6 +192,11 @@ Not tested anywhere, so suspect these first:
   plays at full strength, a loud click. `tools/test_sound.py` listens for those.
 - **`cutPlan` stops when the next moment scores under a fifth of the best**: a short video that began with the lens covered opened on black. At a quarter, ordinary Lively films change. A moment is
   judged by its average, so one that begins dull (under a tenth of the best frame) then begins later, by whole beats.
+- **Highlights leave room between moments** (`room` in `busiest`, Dec 2026): one right beside another counts for up to 15% less, over a gap of at most 4 s, or a long video gave one stretch cut in two. Only if as many
+  moments fit and they last as long, so short videos hardly change. Tried on real analyses of six videos of 30 to 60 s:
+  two ordinary films got a different second moment. A gap under a second earns nothing, or a moment that went straight on would skip a few frames.
+- **The photos between them are the best ones, by time** (`after` in `cutPlan`), each after the moment it follows. They used to come best first, so the film jumped back: 7, 12, then 3 s. A take's own times go to
+  other versions as `when`; photos from before v0.1.53 have none and keep the old order.
 - **Human's own picture filter stays off**: it sets a brightness from the first picture it ever sees and keeps it, so a black first frame cost every later take its faces.
 - **`open` never starts before 0**: a video cut in another app can still hold what was cut off, with times below zero. No player shows it, and neither may we.
 - **Saved doesn't mean still there**: the person may have deleted the gallery's copy. `Takes.gone` looks by name in every folder, so an edited or moved copy counts; it's for offering to save again (`askAgain`) and
@@ -199,7 +205,7 @@ Not tested anywhere, so suspect these first:
 - **`at` of a photo in `take.json`** is its moment on the original's own clock, for *Other frames*. Best shots and kept frames have it, not those from before v0.1.53. The button is on one line with the name, so the picture doesn't change size.
 - **The picture in the notification is the thumbnail**, whole: Android shows only the middle of an upright one, hence `whole` in `Work.kt`. On a locked phone that hides private things there are only words. Opening the app takes the notification away, except one saying that something failed: a video that couldn't be used leaves nothing else to see.
 - **A closer look at a photo is a transform** on the picture that's already there (`closer`), so it takes no more memory. Anything that shows another item, take or size must put it back, or swiping stays off. `tools/test_look.py` covers it.
-- **Upright takes unfolded have the picture beside the rest** (`tall`), as people mostly film upright and it filled a third of the screen. It goes by the best shot, not the item in view, or the screen would jump while swiping.
+- **Upright takes unfolded have the picture beside the rest** (`tall`), as people mostly film upright and it filled a third of the screen. It goes by the best shot, not the item in view, or the screen would jump while swiping. Pinning does the same (`upright`), but keeps its row of frames as wide as the screen, to aim well.
 - ***+5 s* never goes past 60 s** (`canLonger`): that's the most that was looked at for heat and memory. The person asked for 5 rather than 15. The space is checked again for the whole length.
 - **Black and white gets its contrast from soft light** (`punch`), as a contrast filter turned a black cat into a flat shape.
 - **Pictures are written with `toDataURL`, not `toBlob`** (`toBlob` in `engine.js`): the canvas's own waits for the page to have nothing to do, for seconds before it goes ahead anyway, and that hardly happens while a take is made. In four takes on the Pixel (v0.1.53) that was
@@ -249,7 +255,7 @@ Not tested anywhere, so suspect these first:
 - **Which take was too much is written down** (`crashed`), as with no screen there's no new page to tell, unless videos are still being copied in. The rest of the queue stays *Not finished*, as after any crash.
 - **Nano can't run off screen**: Android blocks it, service or not. Such a take is marked `later`, and `askLater` asks when
   the app is next on screen. It only reorders the best shots then; nothing is deleted, as some may have been saved.
-- **Nano is optional everywhere**: 30 s limit, and any odd reply is ignored in favour of our own scoring.
+- **Nano is optional everywhere**: 30 s limit, and any odd reply is ignored in favour of our own scoring. A label's answer never comes from the next label's line: an empty `BAD:` above `TITLE: 3 cats` used to drop photo 3.
 - **Making pauses while the two-lens camera is open** (`pauseMaking`, `rest`): both need the video hardware, and on the emulator
   filming fell from 24 to 3 fps and the app stopped responding for 6 s and was killed when they ran together. A recording cut off like that can't be read, so it's lost.
 - Boomerang frames are all held in memory, so they stay at about 720p.
