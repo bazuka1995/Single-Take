@@ -3,7 +3,7 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (27 Dec 2026, release v0.1.60)
+## State (27 Dec 2026, release v0.1.62)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
@@ -174,7 +174,7 @@ Not tested anywhere, so suspect these first:
 - **Learning is held back on purpose**: each pin counts against the rest of its own video, or a take full of smiles would teach smiles whatever was pinned. A score changes by at most 15%, half of that after 8 moments. That brake is on
   the sum: on each number alone one pin already gave 13%, as smile, face, person and size go together. A frame under 72% of the best (a blur, an empty place) is never lifted, but shut eyes score 0.72 to 0.86 and can be, a little: whether a frame is good goes by its own score. Only made pins count, once each (`learnt`). It's in `localStorage.taste`, and nothing in `engine.js` keeps it.
 - **`moments.json` is written for every take now**, also without Highlights, and its `looks` have eight numbers for each frame the AI looked at. Its `action` is the one that was leaned, so another version chooses the same moments. Takes from before
-  v0.1.61 have no `looks`, so their pins teach nothing; the report then says `learned nothing`.
+  v0.1.62 have no `looks`, so their pins teach nothing; the report then says `learned nothing`.
 - **`playful` music is only for other versions**: `styleFor` never picks it. Its `hop` branch in `compose` leaves the other tunes as they were.
 - **Songs take turns** (`nextSong` in `app.js`, the last one of each mood in `localStorage.songs`), as every film of a mood had the same one. The turn moves on in `used`, only once a film is
   in its take. Without notes the next is 1, as everybody has heard 0. `song` in `take.json` goes beside `tune`; without it, it's 0. Another version gets a song the take lacks, so the same mood

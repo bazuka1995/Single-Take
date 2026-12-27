@@ -882,7 +882,7 @@ async function highlights(src, A, longest, shots, tune, W, size = 'usual', song 
   const beat = beatOf(tune || A.style || styleOf(A.frames)), fps = 30, { parts, total, len, nth } = pins ? pinPlan(pins, src.start, src.end, beat, shots) : cutPlan(A.frames, src.duration, src.end, beat, shots, size); expect(parts.reduce((n, p) => n + p.n, 0));
   // How many frames of each moment come from the wide video. The cut comes on a beat. A pinned moment is seen as it was pinned, so there it comes before the pin, also in the first one.
   for (const p of parts) {
-    const n = !W || p.shot ? 0 : p.pins ? (p.nth === 0 || p.nth === 2) && Math.round(Math.floor((Math.min(p.pins[0] - p.a, len / 2) + 1e-6) / beat) * beat * fps) : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
+    const n = !W || p.shot ? 0 : p.pins ? (p.nth === 0 || p.nth === 2) && Math.round(Math.floor((clamp(p.pins[0] - p.a, 0, len / 2) + 1e-6) / beat) * beat * fps) : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
     p.wide = n && W.has(p.a, p.a + (n - 1) / fps) && await wideShows(src, W, [0, 0.5, 1].map(k => p.a + k * (n - 1) / fps)) ? n : 0;
   }
   const share = W && wideShare([], W.width, W.height), wideSink = W && sinkFor(W, longest / share, 3);

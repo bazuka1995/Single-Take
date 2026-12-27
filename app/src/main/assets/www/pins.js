@@ -19,7 +19,7 @@ const video = $('pinVideo'), line = $('pinLine'), { at, look } = scrubber(video,
   (s, near) => now?.pins.reduce((a, p) => Math.abs(p - s) < Math.min(near, Math.abs(a - s)) ? p : a, Infinity));
 const short = () => video.duration < FILM, kinds = () => KINDS.map(([k]) => k).filter(k => chosen.has(k) && !(k === 'highlight' && short()));
 /** A pin at the very end is on the last frame that can be gone to. */
-const last = p => Math.min(p, video.duration - 0.03);
+const last = p => +Math.min(p, video.duration - 0.03).toFixed(6);
 /** The pin that's shown, if any. */
 const here = () => now.pins.find(p => Math.abs(p - at()) <= ON);
 
@@ -58,7 +58,7 @@ export function closePins() {
 function draw() {
   const on = here(), i = now.pins.indexOf(on);
   $('pinClock').textContent = clock(at()); $('pinText').textContent = on == null ? 'Pin' : 'Unpin'; $('pin').classList.toggle('main', on == null); $('pin').classList.toggle('soft', on != null);
-  if (on != null) $('pinAt').setAttribute('aria-valuetext', $('pinAt').getAttribute('aria-valuetext') + ', pinned');
+  $('pinAt').setAttribute('aria-valuetext', `${at().toFixed(1)} seconds${on == null ? '' : ', pinned'}`);
   [...$('pinned').children].forEach((c, k) => k === i ? c.setAttribute('aria-current', true) : c.removeAttribute('aria-current')); [...$('marks').children].forEach((m, k) => m.classList.toggle('on', k === i));
   const c = $('pinned').children[i]; if (on === now.on) return paint(c, on);
   // Only sideways, or the whole screen could move while the video plays.
@@ -97,7 +97,7 @@ function set(pins, said) {
   now.pins = pins; $('pinSaid').textContent = said; list(); return true;
 }
 $('pin').onclick = () => {
-  const on = here(), p = +last(at()).toFixed(6); if (on != null) return set(now.pins.filter(q => q !== on), `Unpinned ${spoken(on)}`);
+  const on = here(), p = last(at()); if (on != null) return set(now.pins.filter(q => q !== on), `Unpinned ${spoken(on)}`);
   if (now.pins.length >= MOST) return now.say(`You can pin ${MOST} moments. Take one out first.`);
   if (now.pins.some(q => Math.abs(q - p) < APART - 1e-6)) return now.say('That’s too close to a moment you’ve pinned');
   set([...now.pins, p].sort((a, b) => a - b), `Pinned ${spoken(p)}`);

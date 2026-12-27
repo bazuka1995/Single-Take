@@ -898,7 +898,7 @@ function goNew(item, after) {
 /** The id of the take whose moments are being pinned, or ''. */
 let pinning = '';
 $('pinHere').onclick = async () => {
-  const { t } = open, { name, thumb } = originalOf(t), { id } = t, time = playing()?.currentTime || 0;
+  const { t } = open, { name, thumb } = originalOf(t), { id } = t, time = playing()?.currentTime ?? open.at?.time ?? 0;
   show('pins'); pinning = id;
   const shown = await openPins(url(id, name), {
     pins: Array.isArray(t.pins) ? t.pins.filter(Number.isFinite) : [], time, still: thumb && url(id, thumb), busy: !!job || !!extra?.on, say: toast,
