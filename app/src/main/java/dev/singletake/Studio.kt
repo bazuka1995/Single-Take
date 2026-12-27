@@ -44,6 +44,8 @@ import java.io.InputStream
 private const val HOST = "singletake.local"
 private const val MAX_BYTES = 1_500_000_000L
 private const val WIDE = "wide.mp4"
+/** How long the page has to end what it's making after Stop. */
+private const val PATIENCE = 40_000L
 
 /** A page that isn't told it's out of sight while it's [busy], or its timers slow to a crawl and the work with them. [around] is the screen it's on, or the app when there's none. */
 @SuppressLint("ViewConstructor")
@@ -115,6 +117,11 @@ object Studio {
 
     /** Whether there's work that should carry on when the person leaves the app, or swipes it away. */
     private val busy get() = copies > 0 || handed || working != ""
+    val making get() = working != ""
+    /** A page that was let go and whose process is still ending. All pages share that process, so a new one has to wait for it: beside a page that hangs it would hang too. */
+    private var dying: Page? = null
+    /** When Stop was tapped, for what's being made now. */
+    private var halted = 0L
     /** When the page last said how far it is. */
     private var life = 0L
     /** Whether it has been silent for so long that it must be stuck: swiping the app away or opening it again then gives a new page. A whole take needs about three minutes. */
@@ -127,7 +134,8 @@ object Studio {
         if (stuck) drop("stuck")
         page?.let { move(it, a); Report.add(if (own != null) "page: back on screen" else "page: on a new screen") }
         own?.close(); own = null
-        page?.let(::place) ?: startPage()
+        val p = page
+        if (p != null) place(p) else if (dying == null) startPage() // Or [gone] does.
         filming = camera
         crashed()
         keepGoing()
@@ -157,6 +165,8 @@ object Studio {
         if (screen !== a) return
         shown = on
         if (!on) return send("hidden", JSONObject())
+        // Android may only have frozen the app, so it gets a minute to say something.
+        if (stuck) { life = SystemClock.elapsedRealtime() - 9 * 60_000; main.postDelayed({ if (stuck) { drop("stuck"); keepGoing() } }, 61_000) }
         Work.seen(app); send("shown", JSONObject())
         if (skipped && !filming) askSkipped()
     }
@@ -180,22 +190,56 @@ object Studio {
     /** Makes the page's text as big as the phone's, and its background light or dark like the screen's. */
     fun suit() { val a = screen ?: return; page?.run { settings.textZoom = (a.resources.configuration.fontScale * 100).toInt(); setBackgroundColor(a.getColor(R.color.bg)) } }
 
-    /** Ends what's being made at once, by letting its page go. The take stays, not finished. */
-    private fun drop(why: String) { Report.add("page: let go while making, $why"); working = ""; handed = false; close() }
+    /** Ends what's being made at once, by ending the page's process: just closing a page that hangs does nothing. The take stays, not finished. [gone] goes on from there. */
+    private fun drop(why: String) {
+        val p = page ?: return
+        Report.add("page: let go while making, $why")
+        working = ""; handed = false; page = null; ready = false; waiting.clear()
+        if (copies > 0) Work.copying(app)
+        dying = p
+        // Android says when it has ended. In case it doesn't, or can't end it, there's a new page anyway.
+        if (runCatching { p.webViewRenderProcess?.terminate() }.getOrNull() == true) main.postDelayed({ gone(p) }, 5_000) else gone(p)
+    }
 
-    /** Stop was tapped in the notification. The page isn't asked, as it may be stuck. */
+    /** The process of the page [p] that was let go has ended. */
+    private fun gone(p: Page) {
+        if (dying !== p) return
+        dying = null
+        (p.parent as? ViewGroup)?.removeView(p); p.destroy()
+        renew(); keepGoing()
+    }
+
+    /** For the emulator: a page that never answers again. */
+    fun hang() { page?.evaluateJavascript("App.working('hang');App.progress(50,'Hanging');for(;;);", null) }
+
+    /** Stop was tapped in the notification. The page ends it like its own Stop does, and goes on with what's waiting. */
     fun halt() {
-        if (working == "") return
-        drop("stopped"); renew(); keepGoing()
+        if (!making) return
+        send("halt", JSONObject()); halting()
+    }
+
+    /** Stop was tapped. A page that hangs, or waits for something that never comes, does nothing with that, so then it's let go. Asking Nano can take 30 s. */
+    private fun halting() {
+        val p = page; val id = working; val at = SystemClock.elapsedRealtime(); halted = at
+        fun look() {
+            if (page !== p || working != id || halted != at) return
+            // Not while the camera is open, as the making rests then, nor just after a sign of life.
+            val left = if (filming) PATIENCE else PATIENCE - (SystemClock.elapsedRealtime() - maxOf(at, life))
+            if (left > 0) main.postDelayed(::look, left) else { drop("stopped"); keepGoing() }
+        }
+        look()
     }
 
     /** A new page after one that's gone. With nobody there, it's only for videos still being copied in: the next screen starts one otherwise. */
     private fun renew() {
-        if (screen == null && copies == 0) return
+        if (screen == null && !busy) return
+        // What has come in meanwhile is for after it knows how things are, or it could ask something with nobody there.
+        val came = waiting.toList(); waiting.clear()
         startPage()
         filming = filming // The new page doesn't know.
         if (!shown) send("hidden", JSONObject()) // Or it plays the video to nobody.
         crashed()
+        waiting.addAll(came)
         if (screen != null) { if (filming) skipped = true else offerRecordings() }
     }
 
@@ -254,7 +298,7 @@ object Studio {
     /** Sends an event to the page, holding it until the page has loaded. Any thread. */
     fun send(event: String, data: JSONObject) {
         val js = "window.fromApp && window.fromApp(${JSONObject.quote(event)}, $data)"
-        ui { val p = page ?: return@ui; if (ready) p.evaluateJavascript(js, null) else waiting.add(js) }
+        ui { val p = page; if (p != null && ready) p.evaluateJavascript(js, null) else if (p != null || dying != null) waiting.add(js) }
     }
 
     fun problem(text: String) = send("problem", JSONObject().put("text", text))
@@ -376,7 +420,8 @@ object Studio {
             scope.launch(Dispatchers.IO) {
                 val there = runCatching { takes.copy(id, name) }.getOrNull()
                 val uri = there ?: runCatching { takes.saveToGallery(id, name, taken.toLong()) }.onFailure { Log.w("SingleTake", "save", it) }.getOrNull()
-                if (uri != null) ui { screen?.edit(uri, name) }
+                // Not over the camera, and Android wouldn't show it to someone who has left.
+                if (uri != null) ui { if (shown && !filming) screen?.edit(uri, name) }
                 reply(call, if (there != null) "there" else if (uri != null) "saved" else "")
             }
         }
@@ -414,9 +459,11 @@ object Studio {
         }
         /** The take being made, or "" when there's nothing left to do. The screen stays on meanwhile. */
         @JavascriptInterface fun working(id: String) = ui {
-            working = id; life = SystemClock.elapsedRealtime(); if (id != "") handed = false
+            working = id; halted = 0; life = SystemClock.elapsedRealtime(); if (id != "") handed = false
             keepGoing()
         }
+        /** The page's own Stop was tapped. */
+        @JavascriptInterface fun stopping() = ui { if (making) halting() }
         /** How far the take is, from 0 to 100, or -1 for no change. */
         @JavascriptInterface fun progress(percent: Int, text: String) = ui { life = SystemClock.elapsedRealtime(); Work.progress(app, percent, text) }
         /** A take came to an end. Someone who has left the app is told. */
@@ -446,6 +493,7 @@ object Studio {
     private class Client : WebViewClient() {
         /** The page runs in its own process, which Android stops if a video needs too much memory. Start a new one. */
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            dying?.let { if (view === it) { gone(it); return true } }
             Report.add("page gone, crashed=${detail.didCrash()}, ${if (working != "") "while making a take" else "idle"}${if (screen == null) ", with no screen" else ""}, ${Report.heat(app)}")
             (view.parent as? ViewGroup)?.removeView(view)
             view.destroy()

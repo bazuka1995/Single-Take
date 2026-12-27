@@ -95,6 +95,9 @@ class Work : Service() {
             show(c, RUNNING, running(c))
         }
 
+        /** What was being made was let go, and there are only videos still being copied. */
+        fun copying(c: Context) { percent = -1; progress(c, -1, "Copying your video", now = true) }
+
         /** Says how a take ended, for someone who has left the app. Tapping it opens that take. [thumb] is the small picture of what's ready, or null if nothing is. */
         fun ended(c: Context, id: String, title: String, thumb: File? = null) {
             fun words() = base(c, "ready", "Finished takes", NotificationManager.IMPORTANCE_DEFAULT, id).setContentTitle(title).setAutoCancel(true)
@@ -122,7 +125,7 @@ class Work : Service() {
 
         private fun running(c: Context) = base(c, "working", "Making a take", NotificationManager.IMPORTANCE_LOW, null)
             .setContentTitle(text).setProgress(100, percent.coerceAtLeast(0), percent < 0)
-            .addAction(0, "Stop", PendingIntent.getService(c, 0, Intent(c, Work::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE))
+            .apply { if (Studio.making) addAction(0, "Stop", PendingIntent.getService(c, 0, Intent(c, Work::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)) } // Not while only copying: that can't be stopped.
             .setOngoing(true).setOnlyAlertOnce(true).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).build()
 
         private fun base(c: Context, channel: String, name: String, importance: Int, open: String?): NotificationCompat.Builder {

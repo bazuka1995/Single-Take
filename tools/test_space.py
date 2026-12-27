@@ -6,7 +6,7 @@ if S: os.makedirs(S,exist_ok=True)
 # F is the app's files, G the gallery's sizes, L what was called in order.
 MOCK="""window.F={};window.G={};window.L=[];window._asks=0;const say=(c,v,ms=0)=>setTimeout(()=>fromApp('reply',{call:c,value:v}),ms);
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.endsWith('/take.json')).map(k=>JSON.parse(F[k]))),ready(){window._ready=1},remove(){L.push('remove')},buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,
-nanoStatus(c){say(c,'none')},pick(){},working(){},progress(){},note(t){window._note=t},shareReport(){},ended(){},
+nanoStatus(c){say(c,'none')},pick(){},stopping(){},working(){},progress(){},note(t){window._note=t},shareReport(){},ended(){},
 save(c,id,n){window._save=()=>say(c,n)},write:()=>true,
 writeMeta(id,j){if(window._full===id)return false;L.push('list '+id);F[id+'/take.json']=j;return true},removeFiles(id,n){L.push('files '+id);n.split(',').forEach(x=>delete F[id+'/'+x])},
 gone(c){say(c,[])},inGallery(c,id,n){_asks++;const r={};for(const x of n.split(','))if(G[id+'/'+x])r[x]=F[id+'/'+x];say(c,r,window._wait||0)}};

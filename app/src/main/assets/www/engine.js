@@ -31,7 +31,7 @@ async function toBlob(c, q = 0.94) {
 const ENDS = new Set(['storage', 'stopped']);
 let stopping = false;
 /** Ends the take being made as soon as it can: makeTake then fails with 'stopped'. Call stop(false) before each take. */
-export const stop = (on = true) => { stopping = on; };
+export const stop = (on = true) => { stopping = on; if (!on) { alive = () => {}; said = performance.now(); } };
 const check = () => { if (stopping) throw new Error('stopped'); };
 let gate = null, release = null;
 /** Pauses the making, while something else needs the phone's video hardware, and lets it go on again. */
@@ -39,8 +39,11 @@ export const pauseMaking = on => {
   if (on && !gate) gate = new Promise(r => { release = r; });
   if (!on && gate) { gate = null; release(); }
 };
+/** Says once a minute what's being made, as one clip of a long video can take many minutes without a word, and Android then thinks the page is stuck. */
+let alive = () => {}, said = 0;
+const living = progress => { let text = ''; said = performance.now(); alive = () => { said = performance.now(); if (text) progress(null, text); }; return (p, words) => { said = performance.now(); if (words) text = words; return words ? progress(p, words) : progress(p); }; };
 /** Waits out a pause. Fails if the take was stopped. */
-export const rest = async () => { if (gate) { const at = performance.now(); while (gate) await gate; spend('paused', at); } check(); };
+export const rest = async () => { if (performance.now() - said > 60_000) alive(); if (gate) { const at = performance.now(); while (gate) await gate; spend('paused', at); } check(); };
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.height)), c = canvas(img.width * k, img.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'medium'; x.drawImage(img, 0, 0, c.width, c.height); return toBlob(c, 0.82); };
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
@@ -261,7 +264,7 @@ async function facesOf(ai, r, cv) {
 }
 
 export async function analyse(src, tick = () => {}) {
-  let at = performance.now(); const ai = await loadAI().catch(e => { console.warn('AI unavailable', e); return null; });
+  let at = performance.now(); const ai = await loadAI().catch(e => { console.warn('AI unavailable', e); return null; }); await rest(); // It can take long, and Stop may have been tapped.
   at = spend('starting AI', at);
   // Long videos get more looks, to find the action, but the AI only sees up to 90 of them.
   const count = Math.round(clamp(src.duration * 6, 12, 400)), every = Math.ceil(count / 90), step = src.duration / count;
@@ -819,18 +822,20 @@ export const FILM = 5;
  * that overlap, or have less than a beat between them, become one. After a moment may come its own photo: `shots` has one for each pin, or nothing.
  */
 export function pinPlan(pins, start, end, beat, shots) {
-  const fps = 30, parts = []; let len, clips, count = pins.length;
+  const fps = 30, parts = []; let best;
   // Whole beats, all of it in the video. Longer than the video is all of the video.
   const fit = c => { const long = Math.ceil((c.b - c.a) / beat - 0.01) * beat, a = clamp((c.a + c.b - long) / 2, start, Math.max(start, end - long)); return { ...c, a, b: Math.min(end, a + long) }; };
-  // If some become one, there are fewer than there were pins, so they get longer.
-  for (;; count = clips.length) {
-    len = Math.max(2, Math.round((1 + 3 / count) / beat)) * beat; clips = [...pins].sort((a, b) => a - b).map(t => ({ a: t - len / 2, b: t + len / 2, pins: [t] }));
+  // As many cuts as there can be, in a film that isn't too short. Then as close as possible to the length that suits so many.
+  for (let n = 2; n <= Math.max(2, Math.round(4 / beat)); n++) {
+    const len = n * beat; let clips = [...pins].sort((a, b) => a - b).map(t => ({ a: t - len / 2, b: t + len / 2, pins: [t] }));
     for (let before = 0; before !== clips.length;) {
       before = clips.length;
       clips = clips.map(fit).reduce((all, c) => { const last = all.at(-1); if (last && c.a - last.b < beat - 1e-6) { last.b = Math.max(last.b, c.b); last.pins = [...last.pins, ...c.pins]; } else all.push(c); return all; }, []);
     }
-    if (clips.length >= count) break;
+    const enough = clips.reduce((s, c) => s + c.b - c.a, 0) >= 2.5, off = Math.abs(n - (1 + 3 / clips.length) / beat);
+    if (!best || enough > best.enough || enough === best.enough && (clips.length > best.clips.length || clips.length === best.clips.length && off < best.off)) best = { len, clips, enough, off };
   }
+  const { len, clips } = best;
   // Up to four photos, evenly spread, the last at the end. Not after a stretch that the end of the video cut off, as it would come off the beat.
   const many = Math.min(4, clips.length);
   clips.forEach((c, i) => {
@@ -1011,7 +1016,7 @@ export function applyVerdict(shots, v) {
  * taste.js: it leans the choice of the photos and of what's in the Highlights, a little.
  */
 export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, song = () => 0, evenCalm = false, wide = null, part = null, taken = null, taste = null, progress = () => {} }) {
-  await rest(); counting = null; filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
+  progress = living(progress); await rest(); counting = null; filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
   const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
   const src = await open(blob, part), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
@@ -1114,7 +1119,7 @@ export async function grab(blob, time) {
  * `part` is the stretch the take was made from, as in `open`. A chosen moment can be anywhere in the video, so it has none.
  */
 export async function makeClip(blob, { kind, at = 0, tune = '', song = 0, size = 'usual', had = {}, shots = [], moments = null, remember = async () => {}, light = false, wide = null, part = null, taken = null, progress = () => {} }) {
-  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
+  progress = living(progress); await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
   const src = await open(blob, part), longest = light ? 1280 : 1920;
   let from = 0.03, told = -1; const tell = p => { const all = from + (1 - from) * p; if (all - told > 0.01) progress(told = all); };
   try {
@@ -1138,10 +1143,10 @@ const VERY_NEAR = 0.06;
 /**
  * What the person asked for of the moments they pinned, for a take that's done. `pins` are times in the whole video, `kinds` some of 'photo', 'highlight', 'slow' and
  * 'boomerang'. `emit` gets each item as soon as it's there, as in `makeTake`; it may fail with 'stopped' or 'storage', which ends the rest. `moments` is what `readMoments`
- * gave: it only says where someone is, and without it nothing is looked at again. Gives what failed. Fails with 'stopped' after stop().
+ * gave: it only says where someone is, and without it nothing is looked at again. `had(kind, pin)` says whether the take has that photo or clip already: it isn't made again. Gives what failed. Fails with 'stopped' after stop().
  */
-export async function makePins(blob, { pins, kinds, emit, moments = null, tune = '', song = 0, light = false, wide = null, taken = null, progress = () => {} }) {
-  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
+export async function makePins(blob, { pins, kinds, emit, had = () => false, moments = null, tune = '', song = 0, light = false, wide = null, taken = null, progress = () => {} }) {
+  progress = living(progress); await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
   const src = await open(blob), longest = light ? 1280 : 1920, size = light ? fitSize(src, 1920) : { w: src.width, h: src.height }, has = k => kinds.includes(k), film = has('highlight') && src.duration >= FILM;
   // Everyone's place, but only from close by: the notes may be of a part of the video.
   const nobody = { faces: [], objects: [], move: { amount: 0 }, about: null }, looked = moments?.frames || [];
@@ -1149,7 +1154,7 @@ export async function makePins(blob, { pins, kinds, emit, moments = null, tune =
   const shots = pins.map(() => null), jobs = [], clip = (kind, title, r, more) => emit({ kind, title, type: 'video', blob: r.blob, thumb: r.poster, ...more });
   if (has('photo') || film) {
     const full = new MB.VideoSampleSink(src.video);
-    pins.forEach((t, i) => jobs.push([has('photo') ? 'Making your photos' : 'Picking photos for your highlights', async () => {
+    pins.forEach((t, i) => (film || !had('photo', t)) && jobs.push([has('photo') ? 'Making your photos' : 'Picking photos for your highlights', async () => {
       // As sharp as it gets where they are, if that's known.
       const { about } = here[i], f = await refine(src, { ...nobody, t: clamp(t, src.start, src.end - 0.001), objects: about ? [{ ...about, label: '', score: 1 }] : [] }, VERY_NEAR / 0.6), sample = await sampleAt(full, f.t);
       if (!sample) throw new Error('No frame there');
@@ -1157,7 +1162,7 @@ export async function makePins(blob, { pins, kinds, emit, moments = null, tune =
       try { sample.draw(img.getContext('2d'), 0, 0, img.width, img.height); } finally { sample.close(); }
       const shot = { blob: await toBlob(img), thumb: await thumb(img), f: here[i] }; img.width = img.height = 0;
       if (film) shots[i] = shot;
-      if (has('photo')) await emit({ kind: 'photo', title: 'Your photo', type: 'photo', blob: shot.blob, thumb: shot.thumb, at: f.t });
+      if (has('photo') && !had('photo', t)) await emit({ kind: 'photo', title: 'Your photo', type: 'photo', blob: shot.blob, thumb: shot.thumb, at: f.t, pin: t });
     }, 1]));
   }
   if (film) jobs.push(['Cutting your highlights', async () => {
@@ -1165,7 +1170,7 @@ export async function makePins(blob, { pins, kinds, emit, moments = null, tune =
     await clip('highlight', 'Your highlights', await highlights(src, { frames: here, style: moments?.style || 'bright' }, longest, shots, tune, W, 'usual', song, pins), { tune, ...tune && { song } });
   }, 6]);
   for (const [k, title, label, make] of [['slow', 'Your slow motion', 'Making your slow motion', t => slowMotion(src, null, longest, t)], ['boomerang', 'Your boomerang', 'Making your boomerang', t => boomerang(src, null, t)]])
-    if (has(k)) for (const t of pins) jobs.push([label, async () => clip(k, title, await make(t)), 4]);
+    if (has(k)) for (const t of pins) if (!had(k, t)) jobs.push([label, async () => clip(k, title, await make(t), { pin: t }), 4]);
   const failed = [], total = jobs.reduce((n, j) => n + j[2], 0); let done = 0, told = -1;
   try {
     for (const j of jobs) {

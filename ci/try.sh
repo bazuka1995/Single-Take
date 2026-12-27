@@ -236,3 +236,13 @@ V=$(adb shell content query --uri content://media/external/video/media --project
 [ -n "$V" ] && { adb shell am start -W -n $P/.MainActivity -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM content://media/external/video/media/$V; sleep 25; shot 8d-trim
   tap "Use this part" && echo "Trim screen: shown" || echo "Trim screen: NOT shown"; sleep 5; shot 8e-used; }
 echo "Tried trimming video $V"
+
+# A page that hangs for good is ended by Stop in the notification, after giving it 40 s, and a new one takes its place, not in the process that hangs.
+adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; sleep 12; uncover; adb shell am start -n $P/.MainActivity --ez testHang true >/dev/null; sleep 4
+adb shell cmd statusbar expand-notifications; sleep 3; shot 8f-hangs; tap Stop || { echo "Missing: Stop in the notification"; exit 1; }
+sleep 1; adb shell cmd statusbar collapse; sleep 55; uncover; shot 8g-stopped
+adb shell run-as $P cat files/report.txt | tail -4 | cut -c1-300
+adb shell run-as $P cat files/report.txt | grep -q 'let go while making, stopped' || { echo "Missing: the end of a page that hung"; exit 1; }
+spot Record && spot Settings || { echo "Missing: a page that works after one that hung"; exit 1; }
+adb shell dumpsys activity services $P | grep -q 'isForeground=true' && { echo "Missing: the end of the background service after Stop"; exit 1; }
+echo "A page that hung: replaced"

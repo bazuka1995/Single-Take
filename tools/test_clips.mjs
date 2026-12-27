@@ -83,6 +83,13 @@ for (const tune of Object.keys(TUNES)) for (const start of [0, 0.4]) for (const 
   is(name + ': not too short, nor too long', total >= Math.min(3, long) && total < Math.min(long, 25) + 8 * beat + 0.1, total.toFixed(1)); joined += clips.length < count; alone += clips.length === count;
 }
 is('some were joined, some weren\'t', joined > 100 && alone > 100); is('one pin gets a longer stretch than each of eight', E.pinPlan([10], 0, 20, 0.5, []).len > 1.5 * E.pinPlan([1, 3, 5, 7, 9, 11, 13, 15], 0, 20, 0.5, []).len);
+// Moments that can have a stretch each do, rather than all of the video in one piece: shorter ones if need be. Close together they still give a film of a few seconds.
+for (const tune of Object.keys(TUNES)) {
+  const plan = (pins, long) => E.pinPlan(pins, 0, long, beatOf(tune), []).parts, spread = (n, long) => Array.from({ length: n }, (_, i) => (i + 0.5) * long / n);
+  for (const [n, long] of [[2, 10], [3, 10], [4, 10], [5, 10], [4, 8]]) is(`${tune}: ${n} pins in ${long} s are ${n} stretches`, plan(spread(n, long), long).length === n, JSON.stringify(plan(spread(n, long), long)));
+  let all = 0; for (let k = 0; k < 500; k++) { const pins = []; while (pins.length < 4) { const t = random() * 10; if (pins.every(p => Math.abs(p - t) >= 0.3)) pins.push(t); } all += plan(pins, 10).reduce((s, p) => s + p.b - p.a, 0) > 9.5; }
+  is(`${tune}: four of them hardly ever give the whole video back`, all < 5, all); const near = plan([5, 5.4, 5.8], 10); is(`${tune}: close together they make one stretch of 4 to 6 s`, near.length === 1 && near[0].b - near[0].a > 3.9 && near[0].b - near[0].a < 6, JSON.stringify(near)); is(`${tune}: two that just fit apart are two`, plan([2, 5], 10).length === 2);
+}
 // What the notes say of each moment, for learning. The AI didn't look at every frame.
 {
   const face = { x: 0.4, y: 0.3, w: 0.2, h: 0.3, smile: 0.876, facing: 0.5 }, cat = { label: 'cat', score: 0.8, x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, frames = Array.from({ length: 400 }, (_, i) => ({ t: (i + 0.5) / 6, action: 0.123456, move: { amount: 0.03 }, own: i === 10 ? 0.02 : 0, faces: i === 5 ? [face] : [], objects: i === 10 ? [cat] : [], seen: i % 5 === 0 }));

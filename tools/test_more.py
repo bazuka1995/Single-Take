@@ -7,7 +7,7 @@ if S: os.makedirs(S,exist_ok=True)
 MOCK="""window.F={};window.L=[];window.ends=[];const say=(c,v)=>setTimeout(()=>fromApp('reply',{call:c,value:v}));
 const real=window.fetch;window.fetch=async u=>{if(!String(u).startsWith('takes/'))return real(u);const f=F[String(u).slice(6)];return f===undefined?new Response('',{status:404}):window._slow&&/original/.test(u)?new Promise(()=>{}):new Response(f)};
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.endsWith('/take.json')).map(k=>JSON.parse(F[k]))),ready(){window._ready=1},remove(id){L.push('remove '+id);for(const k of Object.keys(F))if(k.startsWith(id+'/'))delete F[k]},buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,
-nanoStatus(c){say(c,'none')},nanoWarm(){},pick(){},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(t){window._note=t},shareReport(){},ended(id,t,p){L.push('ended '+id);window._ended=[id,t,p]},
+nanoStatus(c){say(c,'none')},nanoWarm(){},pick(){},stopping(){},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(t){window._note=t},shareReport(){},ended(id,t,p){L.push('ended '+id);window._ended=[id,t,p]},
 save(c,id,n){window._save=()=>say(c,n)},write(id,n,b,a){if(window._full||!F[id+'/take.json'])return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);return true},
 writeMeta(id,j){if(window._fullList||!F[id+'/take.json'])return false;L.push('list '+id);F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])},
 gone(c){say(c,[])},inGallery(c,id,n){const r={};for(const x of n.split(','))if(F[id+'/'+x])r[x]=3e8;say(c,r)}};
@@ -118,6 +118,10 @@ with sync_playwright() as p:
     # The turn goes on from take to take, but only once a film is there.
     anew(); a=new(3)['song']; start("take('b')",at=3); tap('#again'); pick('#tunes',3); tap('#versionGo'); js("_no('nope')"); wait(); tap('#again'); pick('#tunes',3); tap('#versionGo'); check('another take gets the next song, also after one that failed',[a,js('_o.song')],[1,2]); js('_ok()'); wait(600)
     js("localStorage.songs='{\"calm\":2}'"); start("take('a',{highlight:{tune:'calm',song:3}})",at=3); check('and passes over one the take has',new(0)['song'],4)
+    five="take('a',{highlight:{tune:'bright'}});(()=>{const t=JSON.parse(F['a/take.json']),h=t.items[3];t.items.splice(3,1,...[0,1,2,3,4].map(song=>({...h,song})),{...h,song:1,size:'long'});F['a/take.json']=JSON.stringify(t)})()"
+    for last,want in ((2,3),(0,2)):
+        js(f"localStorage.songs='{{\"bright\":{last}}}'"); start(five,at=8); tap('#again'); pick('#tunes',2); pick('#sizes',2); ok=pg.locator('#versionGo').is_enabled(); tap('#versionGo'); check(f'all five at one length don’t stop another long one, with a song the long one lacks, after {last}',[ok,js('_o.size'),js('_o.song')],[True,'long',want]); js('_ok()'); wait(600)
+    js("localStorage.songs='{\"bright\":4}'"); start("take('a',{highlight:{}})",at=3); check('a film too old to say its mood counts as the first song',new()['song'],1)
     # At 15 s only Playful has a longer version, so from that one any other tune means the usual length, and the first film has that.
     start("take('a',{moments:15});(()=>{const t=JSON.parse(F['a/take.json']);t.items[3]={...t.items[3],tune:'playful',size:'long'};t.items.splice(3,0,{...t.items[3],tune:'bright',size:'usual'});F['a/take.json']=JSON.stringify(t)})()"); tap('#again'); check('nor one that’s there at the length it would get',[on('#tunes'),on('#sizes'),text('#versionNote')],['Calm','Usual','This one has playful music and is long. Your video is too short for a longer one.']); js('goBack()'); start(at=3)
     tap('#again'); js('goBack()'); wait(); check('going back puts the question away',[seen('#version'),seen('#take')],[False,True])

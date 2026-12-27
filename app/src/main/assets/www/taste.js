@@ -33,10 +33,11 @@ export function learn(taste, looks, moments) {
   }
   return out.n === taste.n ? taste : out;
 }
-/** How much more, or less, the person would like each of these frames than their video as a whole: at most 0.15 either way, and less the fewer moments that's from. */
+/** How much more, or less, the person would like each of these frames than their video as a whole: at most 0.15 either way, and less the fewer moments that's from. Smile, face, person and size go up
+ * and down together, so holding back each of them wasn't enough: one moment nearly gave the whole 0.15. What only some moments said something about counts for less. */
 export function liking(taste, rows) {
-  const far = against(rows);
-  return rows.map(r => MOST * clamp(far(r).reduce((s, z, k) => { const [mean, n] = taste.likes[TRAITS[k]] || [0, 0]; return s + mean * z * n / (n + HALF); }, 0) / 3, -1, 1));
+  const far = against(rows), sure = n => n / (n + HALF), all = sure(Math.min(taste.n, LONG));
+  return rows.map(r => MOST * clamp(far(r).reduce((s, z, k) => { const [mean, n] = taste.likes[TRAITS[k]] || [0, 0]; return s + mean * z * Math.min(1, sure(n) / (all || 1)); }, 0) / 3, -1, 1) * all);
 }
 /** For the test report: how many moments it's from, and the numbers. */
 export const tell = taste => taste.n ? `from ${taste.n} moment${taste.n === 1 ? '' : 's'}: ${Object.entries(taste.likes).map(([k, [mean]]) => `${k} ${mean.toFixed(2)}`).join(', ')}` : 'nothing yet';

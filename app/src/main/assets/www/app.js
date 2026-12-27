@@ -17,6 +17,7 @@ window.fromApp = (event, d) => {
   if (event === 'video') { if (opening) opening--; handed.add(d.id); add(d); }
   if (event === 'unsure' && !unsure.includes(d.file)) { unsure.push(d.file); askUnsure(); } // A new screen offers them again to a page that may still be asking.
   if (event === 'crashed') crashed(d.id);
+  if (event === 'halt') { if (extra?.on) dropExtra(extra.id); else if (job) stopTake(); } // Stop in the notification.
   if (event === 'nanoProgress') showNano(d);
   if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && open?.t.id !== t.id && t.id !== job?.id && !queue.some(q => q.id === t.id)) openTake(t); }
   if (event === 'filming') pauseMaking(d.on);
@@ -320,7 +321,7 @@ async function add({ one, ...t }) {
   handed.delete(t.id); queue.push(t); if (job || extra?.on) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'trim') show('home'); if (screen === 'home') drawHome(); } else work(!ticked && !picked && !answer && !leaveTrim && !pinning && !$('naming').open); // Not under someone's fingers while they're choosing, answering or typing.
 }
 const FULL = 'Your phone is out of space. Try “Free up space” in the settings.';
-const CLOSED = 'The app was closed before this take was done.', UNMADE = 'You haven’t made this one yet.';
+const CLOSED = 'It was stopped, or the app was closed, before this take was done.', UNMADE = 'You haven’t made this one yet.';
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
   if (!t) return;
@@ -457,8 +458,9 @@ function peek(c, src) {
 $('stop').onclick = async () => {
   // The take may end before the question is answered, and whatever is being made by then isn't what was asked about.
   const j = job;
-  if (await confirm('Stop making this take? What’s finished so far is kept.', 'Carry on', 'Stop') && j && job === j) { $('stop').disabled = true; $('step').textContent = 'Stopping'; stop(); }
+  if (await confirm('Stop making this take? What’s finished so far is kept.', 'Carry on', 'Stop') && j && job === j) { stopTake(); App.stopping(); }
 };
+function stopTake() { $('stop').disabled = true; progress(null, 'Stopping'); stop(); }
 
 // ---------- Looking at a take ----------
 /** Under the top pick: who chose it. */
@@ -520,6 +522,8 @@ function openTake(t, at = Math.max(0, t.items.findIndex(i => i.name === fresh)))
   clearPager(); $('pager').append(...t.items.map(() => el('div', 'page')));
   $('pager').scrollLeft = at * $('pager').clientWidth; turn(at);
 }
+/** Fills the open item's page and those beside it, and empties the rest: a photo of 4K takes 33 MB. */
+function keepNear() { const { t, i } = open, pages = $('pager').children; t.items.forEach((it, k) => Math.abs(k - i) <= 1 ? fill(pages[k], t, it) : empty(pages[k])); }
 function turn(i) {
   if (!open || i === open.i || !open.t.items[i]) return;
   const was = playing(); if (was?.dataset.kind === 'original') open.at = { time: was.ended ? 0 : was.currentTime, stood: was.paused };
@@ -528,7 +532,7 @@ function turn(i) {
   showBy(); offer(); drawGroups(); drawSaved();
   [...$('film').children].forEach((c, k) => c.setAttribute('aria-current', k === i));
   $('film').children[i].scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-  t.items.forEach((it, k) => Math.abs(k - i) <= 1 ? fill(pages[k], t, it) : empty(pages[k]));
+  keepNear();
   for (const p of pages) { const v = p.querySelector('video'); if (v) p === pages[i] ? start(v) : v.pause(); }
 }
 /** Plays a clip from its start. The original goes on from where it was left, or stands still there. */
@@ -800,7 +804,7 @@ function askExtra(x) {
 /** Forgets the clip being made for this take. What there is of it is thrown away, but not what's in the take already. */
 function dropExtra(id) {
   if (extra?.id !== id) return;
-  if (extra.on) { extra.stopped = true; stop(); } else { extra = null; if (!job && !queue.length) App.working(''); }
+  if (extra.on) { extra.stopped = true; stop(); App.stopping(); } else { extra = null; if (!job && !queue.length) App.working(''); }
   offer();
 }
 $('halt').onclick = () => dropExtra(extra?.id);
@@ -854,7 +858,7 @@ async function makeExtra() {
 /** Puts a finished clip, or something made of a pinned moment, in its take, which may have been changed, or deleted, since it was asked for. */
 async function addExtra(x, r) {
   const base = x.made ? `pin-${Date.now()}-${x.made.length}` : `${x.kind === 'highlight' ? 'version' : 'keep'}-${Date.now()}`, version = x.kind === 'highlight', film = r.kind === 'highlight';
-  const item = x.made ? { name: base + (r.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: film ? 'highlight' : 'kept', title: r.title, type: r.type, at: r.at, ...(film && { tune: r.tune, song: r.song, size: 'pins' }) } : { name: base + '.mp4', thumb: base + '-t.jpg', kind: version ? 'highlight' : 'kept', title: version ? versionTitle(x.tune, r.size) : x.title, type: 'video', ...(version && { tune: x.tune, song: x.song, size: r.size }) };
+  const item = x.made ? { name: base + (r.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: film ? 'highlight' : 'kept', title: r.title, type: r.type, at: r.at, ...(film ? { tune: r.tune, song: r.song, size: 'pins' } : { pin: r.pin, of: r.kind }) } : { name: base + '.mp4', thumb: base + '-t.jpg', kind: version ? 'highlight' : 'kept', title: version ? versionTitle(x.tune, r.size) : x.title, type: 'video', ...(version && { tune: x.tune, song: x.song, size: r.size }) };
   try {
     await write(x.id, item.name, r.blob); await write(x.id, item.thumb, r.thumb);
     // These hold a copy of the take's list and write it back when they're done.
@@ -881,7 +885,7 @@ function slipIn(item, at, after) {
   if (picked) c.setAttribute('aria-pressed', false);
   if (at <= open.i) open.i++;
   pager.scrollLeft = open.i * pager.clientWidth;
-  if (Math.abs(at - open.i) <= 1) fill(page, t, item);
+  keepNear();
   drawGroups(); drawSaved(); goNew(item, after);
 }
 /** Goes to a new item if the person is still at the one it was asked from, and isn't busy there. */
@@ -908,15 +912,18 @@ function leavePins() {
   if (at < 0) { show('home'); return false; }
   openTake(t, at); if (time != null) open.at = { time, stood: true }; return true;
 }
+/** Whether the take still has what was made of this pin: the `kind` of thing is in `of`. */
+const hasPin = (t, kind, p) => t.items.some(i => i.of === kind && i.pin === p);
 function makeOf(id, pins, kinds) {
   if (extra) return toast('Something else is being made. Try again when it’s done.');
+  const t = list().find(t => t.id === id); if (t && !kinds.includes('highlight') && pins.every(p => kinds.every(k => hasPin(t, k, p)))) return toast('This take already has all of those');
   if (leavePins()) askExtra({ id, after: originalOf(open.t).name, kind: 'pins', name: 'moments', doing: 'Making your moments', pins, kinds, made: [] });
 }
 /** Makes what was asked for of the pins. Each item is in the take as soon as it's there. */
 async function makePinned(x, t, blob, both) {
   const moments = x.moments = await momentsOf(t.id), began = Date.now(), had = t.items.find(i => i.kind === 'highlight' && i.tune)?.tune;
   const tune = off.has('music') || !x.kinds.includes('highlight') ? '' : moments?.style || had || 'bright', song = tune ? nextSong(tune, songsIn(t, tune), songsIn(t, tune, 'pins')) : 0;
-  const { failed } = await makePins(blob, { ...both, pins: x.pins, kinds: x.kinds, moments, tune, song, emit: async r => { x.made.push(await addExtra(x, r)); if (r.kind === 'highlight') used(r.tune, r.song); } });
+  const { failed } = await makePins(blob, { ...both, pins: x.pins, kinds: x.kinds, had: (k, p) => hasPin(t, k, p), moments, tune, song, emit: async r => { x.made.push(await addExtra(x, r)); if (r.kind === 'highlight') used(r.tune, r.song); } });
   note(() => `pins: ${x.pins.length} moments, ${x.kinds.join(' ')}${tune ? ` (${tune} ${song})` : ''}, ${x.made.length} items made in ${Math.round((Date.now() - began) / 1000)} s; failed: ${failed.join('; ') || 'none'}; ${timings()}`);
   if (!x.made.length) throw new Error('Your moments couldn’t be made.');
   return { item: x.made[0], text: 'Your moments are ready' + (failed.length ? '. Some couldn’t be made on this phone.' : '') };
@@ -924,7 +931,7 @@ async function makePinned(x, t, blob, both) {
 /** Once something was made of the pins, also if it was stopped halfway: goes there, and learns what the person likes. Each moment of a take counts only once. */
 function endPinned(x) {
   if (open?.t.id === x.id) { const first = open.t.items.find(i => i.name === x.made[0].name); if (first) goNew(first, x.after); }
-  if (off.has('learn') || !x.moments) return;
+  if (off.has('learn')) return; if (!x.moments?.looks.length) return note(() => 'learned nothing: no notes of this take');
   const had = list().find(t => t.id === x.id)?.learnt || [], fresh = x.pins.filter(p => had.every(q => Math.abs(q - p) >= APART)), next = learn(taste, x.moments.looks, fresh);
   if (next === taste || !mark(x.id, { learnt: [...had, ...fresh] })) return;
   taste = next; try { localStorage.taste = JSON.stringify(taste); } catch {} drawLearned(); note(() => `learned ${tell(taste)}`);
@@ -938,8 +945,8 @@ const versionTitle = (tune, size) => ({ short: 'Short highlights', long: 'Long h
 const OTHER = { calm: 'playful', playful: 'bright', bright: 'playful', lively: 'bright' };
 /** Whether the take has a version with this tune and length. */
 const isThere = (t, tune, size) => t.items.some(i => i.kind === 'highlight' && i.tune === tune && (i.size || 'usual') === size);
-/** The songs of this mood that the take has, at any length or this one. Films from before there were more have the first. */
-const songsIn = (t, tune, size) => t.items.filter(i => i.kind === 'highlight' && i.tune === tune && (!size || (i.size || 'usual') === size)).map(i => i.song || 0);
+/** The songs of this mood that the take has, at any length or this one. Films from before there were more have the first, and the oldest don't say of which mood. */
+const songsIn = (t, tune, size) => t.items.filter(i => i.kind === 'highlight' && (i.tune === tune || i.tune == null) && (!size || (i.size || 'usual') === size)).map(i => i.song || 0);
 /** Whether another version with this tune and length would have nothing new: every song is there, or there's no music. */
 const isFull = (t, tune, size) => isThere(t, tune, size) && (!tune || new Set(songsIn(t, tune, size)).size >= songsOf(tune));
 /** What's being chosen: the version it comes from, and the tune and length so far. */
@@ -984,6 +991,9 @@ $('share').onclick = () => App.share(open.t.id, (picked || [open.t.items[open.i]
 /** Editing apps want the copy in the gallery, so one without it is saved first. */
 $('edit').onclick = async () => {
   const { t } = open, it = (picked || [t.items[open.i]])[0]; if (saving.has(t.id)) return toast('Still saving to your gallery');
+  // The app didn't keep a copy of a video that came from the gallery, so that would be a second one, and a big one.
+  if (it.kind === 'original' && !t.camera && !(await ask('inGallery', t.id, it.name))[it.name] && !await confirm('This video is in your gallery already. Editing it from here saves another copy there first.', 'Cancel', 'Save and edit')) return;
+  if (open?.t.id !== t.id || saving.has(t.id)) return;
   quiet(); saving.add(t.id); const slow = setTimeout(toast, 1500, 'Saving it to your gallery first'), how = await ask('edit', t.id, it.name, String(t.taken || t.created)); clearTimeout(slow); saving.delete(t.id);
   if (!how) return toast('That couldn’t be saved to your gallery, and only what’s there can be edited. Your phone may be low on space.');
   if (how === 'saved') { noteSaved(t.id, [it.name]); toast('Saved to your gallery first, so it can be edited'); }

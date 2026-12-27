@@ -3,12 +3,12 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (25 Dec 2026, release v0.1.53)
+## State (27 Dec 2026, release v0.1.60)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
 Not tested anywhere, so suspect these first:
-- Gemini Nano's real replies (the emulator has no AICore; only `readVerdict` and a pretend reply have been tested)
+- Gemini Nano's choices of the top pick. Its titles do work on the phone (Dec 2026). The emulator has no AICore, so there only `readVerdict` and a pretend reply are tested
 - recording through the camera app, and choosing or sharing in a video from another app (the emulator test uses a debug-only
   `testFile` extra that skips `importVideo`)
 - the page crashing for lack of memory (`onRenderProcessGone`): the restart and the lighter second try have only been
@@ -164,13 +164,17 @@ Not tested anywhere, so suspect these first:
   take each time the home screen is drawn. Older takes have none: they're analysed again, once. The best shots come from the take as it is now.
 - **What's made of pins is one `extra`** (`kind: 'pins'`, with `made` for what's in the take already), so it waits, stops and fails like the others, but each item goes into the take as soon as it's there, and stays if the rest is
   stopped. The person is only taken to the first one, at the end. Its Highlights have `size: 'pins'` and no other versions, as those would choose other moments. Photos and clips are `kept`, so trying again keeps them.
+  They carry their `pin` and in `of` what they are, so that coming back for one more pin doesn't make the others twice (`hasPin`). The film is made again, of all pins. `slipIn` empties the pages further off (`keepNear`): 16 new items once
+  kept 8 photos of 4K open behind the original.
 - **`pins` in `take.json`** are seconds on the original's own clock, the whole video's, also if the take was made of a part. They and `learnt` go through `mark`, like a name.
 - **A pin's photo is the sharpest frame within 0.06 s** (`VERY_NEAR`), as any further can be another expression; with the frame it falls in that's within 0.1.
-- **`pinPlan` makes each stretch longer the fewer there are**, or one pin would give a film of 2 s. Stretches less than a beat apart become one, which counts as one. A pinned moment is seen through the
+- **`pinPlan` tries stretches of 2 beats to 4 s** and takes the most cuts that give at least 2.5 s, then the length that suits so many: longer the fewer there are, or one pin would give a film of 2 s. Stretches less than a beat apart become
+  one. It used to start long and join, and then make them longer still: 4 pins in 10 s gave the whole video back uncut. Many pins in a short video with slow music still do, as they don't fit. A pinned moment is seen through the
   normal lens, as it was pinned: the wide one is only used before it, also in the first stretch, which is all wide in an ordinary film.
-- **Learning is held back on purpose**: each pin counts against the rest of its own video, or a take full of smiles would teach smiles whatever was pinned. A score changes by at most 15%, half of that after 8 moments, and a frame under 72% of the
-  best (a blur, shut eyes, an empty place) is never lifted: whether a frame is good goes by its own score. Only made pins count, once each (`learnt`). It's in `localStorage.taste`, and nothing in `engine.js` keeps it.
-- **`moments.json` is written for every take now**, also without Highlights, and its `looks` have eight numbers for each frame the AI looked at. Its `action` is the one that was leaned, so another version chooses the same moments.
+- **Learning is held back on purpose**: each pin counts against the rest of its own video, or a take full of smiles would teach smiles whatever was pinned. A score changes by at most 15%, half of that after 8 moments. That brake is on
+  the sum: on each number alone one pin already gave 13%, as smile, face, person and size go together. A frame under 72% of the best (a blur, an empty place) is never lifted, but shut eyes score 0.72 to 0.86 and can be, a little: whether a frame is good goes by its own score. Only made pins count, once each (`learnt`). It's in `localStorage.taste`, and nothing in `engine.js` keeps it.
+- **`moments.json` is written for every take now**, also without Highlights, and its `looks` have eight numbers for each frame the AI looked at. Its `action` is the one that was leaned, so another version chooses the same moments. Takes from before
+  v0.1.61 have no `looks`, so their pins teach nothing; the report then says `learned nothing`.
 - **`playful` music is only for other versions**: `styleFor` never picks it. Its `hop` branch in `compose` leaves the other tunes as they were.
 - **Songs take turns** (`nextSong` in `app.js`, the last one of each mood in `localStorage.songs`), as every film of a mood had the same one. The turn moves on in `used`, only once a film is
   in its take. Without notes the next is 1, as everybody has heard 0. `song` in `take.json` goes beside `tune`; without it, it's 0. Another version gets a song the take lacks, so the same mood
@@ -230,10 +234,11 @@ Not tested anywhere, so suspect these first:
   while it's busy, or its timers slow to a crawl. The service can only start while the app is on screen, so the page calls `working('')` only when nothing is queued.
 - **Swiping the app away doesn't end the work** (`leave` and `attach` in `Studio.kt`; `stopWithTask` is false). Android spares a swiped app that has a foreground service, so
   everything waiting has to keep that same one going. The next screen gets the page as it is, also when Android itself recreates the screen. With nothing being made the page goes with the screen, as before.
-- **A take that hangs can still be ended**: *Stop* in the notification lets the page go without asking it (`halt`), as swiping the app away used to, and a page that has said nothing for
-  10 minutes is replaced when the app is swiped away or opened again (`stuck`). The page's own Stop only sets a flag.
+- **A take that hangs can still be ended**: *Stop*, in the page or the notification, first lets the page end it by itself, so what's finished is kept and the next take goes on. If the same work is still there after
+  40 s, or a page has said nothing for 10 minutes when the app is swiped away or opened again (`stuck`; just brought back, it gets a minute more), `drop` ends the page's process. All WebViews share one process, so a new page made beside one that hangs would hang too: hence
+  `dying` and `gone`. What waited in line then says *Not finished*. `alive` in `engine.js` says something once a minute, as one clip of a long video can take that long. `ci/try.sh` hangs a page for real (`testHang`).
 - **Edit opens the copy in the gallery**, and makes one if there's none (`edit` in `Studio.kt`). Google Photos refuses anything from the app's own files, photos and clips alike ("Video editing is not
-  supported for the specified video file"): tried on the emulator in Dec 2026 with five files both ways. `ci/try.sh` opens a clip in its editor.
+  supported for the specified video file"): tried on the emulator in Dec 2026 with five files both ways. `ci/try.sh` opens a clip in its editor. The original of a video that was chosen or shared has no copy of ours there, so that's asked about first.
 - **A page without a screen gets a display of its own** (`OwnDisplay`): once it has been in a window and isn't any more, Chromium calls it hidden whatever `Page` says. It's a `Presentation`
   on a private virtual display, which needs no permission, as big as the last screen. It has no surface: Android then sees a display that's off, just like a locked phone's, and nothing is drawn. If it can't be made, the page goes on slowly without.
 - **The WebView's context is a `MutableContextWrapper`**: the screen, or the app when there's none, or the closed screen stays in memory. Take the page out of its window first and change the context after, as the WebView signs off from whatever it signed up with.

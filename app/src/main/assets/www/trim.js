@@ -58,12 +58,12 @@ export async function pictures(file, still, all, times) {
 }
 /**
  * Moves a video along with a finger anywhere on `line`, a row of its frames, or with the slider in it, for a keyboard and TalkBack. `go` plays it and `tell` hears each time
- * what's shown may have changed. Gives `at`, the moment shown, and `look`, which goes to one and stands still there.
+ * what's shown may have changed. `mark` may give a moment to go to instead when a finger comes down this close to it, or Infinity. Gives `at`, the moment shown, and `look`, which goes to one and stands still there.
  */
-export function scrubber(v, line, button, go, tell = () => {}) {
+export function scrubber(v, line, button, go, tell = () => {}, mark = () => Infinity) {
   const slider = line.querySelector('input'), long = () => v.duration || 1;
   // Seeking again before the last one is done would never show anything.
-  let wanted = null, held = false; const at = () => wanted ?? v.currentTime;
+  let wanted = null, held = false, down = null; const at = () => wanted ?? v.currentTime;
   const draw = () => { const s = at(); line.style.setProperty('--at', Math.min(1, s / long()) * 100 + '%'); slider.max = long(); slider.value = s; slider.setAttribute('aria-valuetext', `${s.toFixed(1)} seconds`); tell(s); };
   const look = s => { if (!v.duration) return; v.pause(); wanted = Math.max(0, Math.min(s, long() - 0.03)); if (!v.seeking) v.currentTime = wanted; draw(); };
   v.addEventListener('seeked', () => { if (wanted !== null && Math.abs(v.currentTime - wanted) > 0.02) { const s = wanted; wanted = null; v.currentTime = s; } else wanted = null; draw(); });
@@ -71,8 +71,13 @@ export function scrubber(v, line, button, go, tell = () => {}) {
   v.onplay = () => { button.classList.add('on'); button.setAttribute('aria-label', 'Pause'); run(); };
   v.onpause = () => { button.classList.remove('on'); button.setAttribute('aria-label', 'Play'); };
   button.onclick = () => v.paused ? go(v) : v.pause();
-  const to = e => { const r = line.getBoundingClientRect(); look((e.clientX - r.left) / r.width * long()); };
-  slider.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); slider.oninput = () => look(+slider.value);
+  const to = e => {
+    const r = line.getBoundingClientRect(), s = (e.clientX - r.left) / r.width * long();
+    // On a mark it stays there until the finger has really moved.
+    if (e.type === 'pointerdown') { const m = mark(s, 12 / r.width * long()); if (Number.isFinite(m)) { down = e.clientX; return look(m); } down = null; }
+    if (down !== null && Math.abs(e.clientX - down) < 8) return; down = null; look(s);
+  };
+  slider.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); slider.onmousedown = e => { e.preventDefault(); slider.focus(); }; slider.oninput = () => look(+slider.value);
   slider.onpointerdown = e => { if (!e.isPrimary) return; held = true; slider.setPointerCapture(e.pointerId); to(e); }; slider.onpointermove = e => { if (held) to(e); }; slider.onpointerup = slider.onpointercancel = () => { held = false; };
   v.onloadeddata = draw; draw(); return { at, look };
 }

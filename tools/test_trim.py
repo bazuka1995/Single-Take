@@ -6,7 +6,7 @@ if S: os.makedirs(S,exist_ok=True)
 # F is each take's take.json. _busy is what the phone thinks: a video handed over counts until the page has said something about it (see working in MainActivity).
 MOCK="""window.F={};window._gone=[];window._made=[];window._work='';window._handed=false;window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.values(F).map(j=>JSON.parse(j)).reverse()),
 writeMeta(i,j){F[i]=j;return true},write:()=>true,removeFiles(){},ready(){window._ready=1},remove(i){_gone.push(i);delete F[i]},buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,nanoStatus(c){setTimeout(()=>fromApp('reply',{call:c,value:'none'}))},
-pick(){},progress(){},note(){},ended(){},working(i){_work=i;if(i)_handed=false}};window._busy=()=>_handed||!!_work;
+pick(){},progress(){},note(){},ended(){},stopping(){},working(i){_work=i;if(i)_handed=false}};window._busy=()=>_handed||!!_work;
 window.video=(id,{one=true,file='in',...more}={})=>{const t={id,created:1,taken:1,camera:false,done:false,title:'',seconds:SECONDS,bytes:9e6,items:[{name:file+'.mp4',kind:'original',title:'Original video',type:'video'}],...more};F[id]=JSON.stringify(t);_handed=true;fromApp('video',{...t,one})}"""
 # The making itself is pretend: it notes the part and waits for _end.
 FAKE="""export async function makeTake(blob,o){const n=window._made.push(o.part);await new Promise(r=>{const i=setInterval(()=>{if(window._end>=n){clearInterval(i);r()}},20)});const c=document.createElement('canvas');const b=await new Promise(r=>c.toBlob(r));
