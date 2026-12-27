@@ -8,7 +8,7 @@ import java.io.File
 
 /**
  * What the Record shortcut on the app's icon opens. It shows nothing and passes it on: launchers clear the whole task a static shortcut
- * points at, which would end a take being made or a recording. So this one has a task of its own.
+ * points at, which would end a recording, and close whatever was on the screen. So this one has a task of its own.
  */
 class RecordActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {

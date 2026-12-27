@@ -13,7 +13,7 @@ window.fromApp = (event, d) => {
   if (event === 'say') toast(d.text);
   if (event === 'problem') { if (opening) opening--; showNow(); toast(d.text); }
   if (event === 'video') { if (opening) opening--; handed.add(d.id); add(d); }
-  if (event === 'unsure') { unsure.push(d.file); askUnsure(); }
+  if (event === 'unsure' && !unsure.includes(d.file)) { unsure.push(d.file); askUnsure(); } // A new screen offers them again to a page that may still be asking.
   if (event === 'crashed') crashed(d.id);
   if (event === 'nanoProgress') showNano(d);
   if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && open?.t.id !== t.id && t.id !== job?.id && !queue.some(q => q.id === t.id)) openTake(t); }
@@ -252,7 +252,7 @@ async function trim(t) {
       if (part || t.part) { delete t.part; Object.assign(t, next); put(t); } // Now, or it's forgotten if the app closes while this one waits.
       ok(true);
     };
-    // Said once it can be seen and not before, as the phone can't stop and start in a moment.
+    // Said once it can be seen and not before, or the notification would blink.
     openTrim(url(t.id, t.items.find(i => i.kind === 'original').name), t.part, use).then(shown => { if (!shown) ok(false); else if (leaveTrim === ok) letGo(t); });
   });
   leaveTrim = null; closeTrim(); return how;
@@ -828,8 +828,9 @@ async function makeExtra() {
       why = m === 'storage' ? FULL : /^[A-Z].*\.$/.test(m) ? m : 'That clip couldn’t be made.';
     }
   }
-  extra = null; if (!queue.length) App.working('');
+  extra = null;
   if (why || done) { const text = why || `Your ${x.name} ${x.kind === 'highlight' ? 'are' : 'is'} ready`; App.ended(x.id, text, done?.item.thumb || ''); toast(done?.note ? `${text}. ${done.note}.` : text); }
+  if (!queue.length) App.working(''); // Last, as the page may be put away once there's nothing left to do.
   showNow(); offer(); if (screen === 'home') drawHome();
   work(screen === 'work'); askLater();
 }

@@ -89,17 +89,41 @@ sleep 25; shot 2-working; adb shell input keyevent HOME; sleep 3
 adb shell cmd statusbar expand-notifications; sleep 3; shot 2b-away; adb shell cmd statusbar collapse
 adb shell dumpsys activity services $P | grep -q 'isForeground=true' || { echo "Missing: the background service"; adb logcat -d -s SingleTake | head -8; exit 1; }
 adb shell input keyevent SLEEP
+# Swiped away from Recents, the work has to go on without a screen: in the same process, with the service.
+far() { adb shell dumpsys notification --noredact | tr -d '\r' | awk -v p="pkg=$P " '/NotificationRecord\(/{on=index($0,p)} on&&/android.progress=/{gsub(/[^0-9]/,""); print; exit}'; }
+noted() { adb shell run-as $P cat files/report.txt | grep -c "$1"; }
+recent() { adb shell dumpsys activity recents | tr -d '\r' | grep 'Recent #' | grep -oE "#[0-9]+ type=standard A=[0-9]+:$P}" | head -1 | grep -oE '^#[0-9]+' | tr -d '#'; }
+same() { [ "$(adb shell pidof $P | tr -d '\r')" = "$PID" ]; }
+swipe() {
+  local task; task=$(recent); [ -n "$task" ] || { echo "Missing: the app in Recents"; exit 1; }
+  adb shell am stack remove "$task"; sleep 5
+  adb shell dumpsys activity recents | grep 'Recent #' | grep -q "#$task type=" && { echo "Missing: the swipe, as task $task is still in Recents"; exit 1; }
+  same || { echo "Missing: the app's process after a swipe (it was $PID)"; exit 1; }
+  adb shell dumpsys activity services $P | grep -q 'isForeground=true' || { echo "Missing: the background service after a swipe"; exit 1; }
+  [ "$(noted 'swiped away while making')" -eq "$1" ] && [ "$(noted 'page: off to its own display')" -eq "$1" ] || { echo "Missing: the page on a display of its own"; adb shell run-as $P cat files/report.txt | tail -5; exit 1; }
+  echo "Swiped away, at $(far)%"
+}
+WAS=$(far); sleep 60; PID=$(adb shell pidof $P | tr -d '\r'); echo "Off screen: from $WAS% to $(far)% in a minute, process $PID"
+swipe 1; sleep 30; echo "Half a minute later: $(far)%"
+# Opened again meanwhile, it's the same page, still at work. Then swiped away again, and it has to be finished like that.
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; adb shell am start -W -n $P/.MainActivity; sleep 5; shot 2a-again
+[ "$(noted 'page: back on screen')" -eq 1 ] && same || { echo "Missing: the same page after opening the app again"; exit 1; }
+adb shell input keyevent HOME; sleep 2; swipe 2; adb shell input keyevent SLEEP
 for i in $(seq 1 110); do
   sleep 10
   T=$(adb shell run-as $P sh -c '"cat files/takes/*/take.json"' 2>/dev/null)
   echo "$T" | grep -q '"done":true' && break
+  # Twice, as it may end just after the take is done.
+  same || { [ "$LOST" ] && { echo "Missing: the app's process while it was making a take"; exit 1; }; LOST=1; }
 done
-echo "Finished off screen after about $((i * 10)) s: $(echo "$T" | grep -c '"done":true')"
+echo "Finished, swiped away, after about $((i * 10)) s more: $(echo "$T" | grep -c '"done":true')"
 sleep 4; adb shell dumpsys notification --noredact | grep -q 'Your take is ready' || { echo "Missing: the notification that it's ready"; exit 1; }
 adb shell dumpsys notification --noredact | grep -qE 'android.picture(Icon)?=[A-Z]' || { echo "Missing: the photo in it"; exit 1; }
 adb shell dumpsys activity services $P | grep -q 'isForeground=true' && { echo "Missing: the end of the background service"; exit 1; }
 adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard; sleep 2; adb shell cmd statusbar expand-notifications; sleep 3; shot 2c-ready; adb shell cmd statusbar collapse; sleep 1
-adb shell am start -W -n $P/.MainActivity; sleep 5; shot 3-take
+# As a tap on the notification does. The process may have ended by now, so this can take as long as a first start.
+ID=$(echo "$T" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+adb shell am start -W -n $P/.MainActivity --es open "$ID"; sleep 12; uncover; shot 3-take
 tap "Save all"; sleep 12; shot 4-saved
 SAVED=$(gallery)
 echo "Saved to gallery: $SAVED"
@@ -118,7 +142,6 @@ sleep 2; [ "$(gallery)" -eq "$SAVED" ] || { echo "Missing: nothing saved after N
 tap "Share"; sleep 5; shot 5-share; echo "On top after Share: $(adb shell dumpsys activity activities | grep -m1 -i "topResumedActivity" | tr -d "\r")"; adb shell input keyevent BACK
 adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime chromium cr_MediaCodecBridge > tryout/log.txt
 echo "$T" > tryout/take.json
-ID=$(echo "$T" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 mkdir -p tryout/items; for f in $(adb shell run-as $P ls files/takes/$ID | tr -d '\r'); do adb exec-out run-as $P cat files/takes/$ID/$f > tryout/items/$f; done
 rm -f tryout/items/original*; ls -la tryout/items
 grep -vE 'chromium|AndroidRuntime: (>|Using|Leaving|Calling|Shutting)' tryout/log.txt | tail -60

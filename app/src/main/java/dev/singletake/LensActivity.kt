@@ -276,6 +276,7 @@ class LensActivity : ComponentActivity() {
     override fun onDestroy() {
         // Something being saved finishes first, and tidies up itself.
         watchHeat(false)
+        if (isFinishing) Studio.cameraGone()
         if (!recording) { work.post { shut(); encoderThread.quitSafely() }; cameraThread.quitSafely() }
         super.onDestroy()
     }
@@ -442,7 +443,7 @@ class LensActivity : ComponentActivity() {
         val room = room(seconds(this))
         if (filesDir.usableSpace < room) { say("Not enough space for ${seconds(this)} seconds. Free up %.1f GB".format((room - filesDir.usableSpace) / 1e9 + 0.05) + if (seconds(this) > LENGTHS[0]) " or choose a shorter time" else "", ready = true); return }
         recording = true; ready = false
-        watchHeat(true) // From here on it always ends in stop or problem.
+        busy = true; watchHeat(true) // From here on it always ends in stop or problem.
         screen.starting()
         val turn = turn(); val sound = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         work.post {
@@ -499,6 +500,7 @@ class LensActivity : ComponentActivity() {
                 if (!kept) { normal.delete(); File(from, name).delete() }
                 work.post { round++; recording = false; shut(); encoderThread.quitSafely(); if (isDestroyed) cameraThread.quitSafely() }
                 runOnUiThread {
+                    busy = false
                     if (kept && !isDestroyed) screen.felt() // The microphone is off by now. It's still on when Stop is tapped.
                     when {
                         // Closed from outside, by a tap on a notification or the app's icon. Too late for a result.
@@ -519,7 +521,7 @@ class LensActivity : ComponentActivity() {
         work.post { round++; shut(); runOnUiThread { setResult(Activity.RESULT_OK, Intent().putExtra("phone", true)); finish() } }
     }
 
-    private fun problem() = runOnUiThread { watchHeat(false); setResult(Activity.RESULT_OK, Intent().putExtra("problem", FAILED)); finish() }
+    private fun problem() = runOnUiThread { busy = false; watchHeat(false); if (isFinishing || isDestroyed) missed?.invoke(null, null, false); setResult(Activity.RESULT_OK, Intent().putExtra("problem", FAILED)); finish() }
 
     companion object {
         const val FAILED = "That recording didn't work. Try again, or use the phone camera."
@@ -540,6 +542,9 @@ class LensActivity : ComponentActivity() {
 
         /** Where a finished recording goes when the camera screen was closed before it could answer. No name means it failed. Main thread only. */
         var missed: ((name: String?, shiftUs: Long?, left: Boolean) -> Unit)? = null
+        /** Something is being recorded, or saved after it. Main thread only. */
+        var busy = false
+            private set
 
         private var tidied = false
 

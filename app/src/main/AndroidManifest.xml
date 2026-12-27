@@ -48,11 +48,11 @@
             android:name=".LensActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|fontWeightAdjustment|locale|layoutDirection|grammaticalGender|colorMode|touchscreen|assetsPaths" />
-        <!-- mediaProcessing is from Android 15; dataSync is for the ones before. The work ends with the app's screen, so this does too. -->
+        <!-- mediaProcessing is from Android 15; dataSync is for the ones before. It goes on when the app is swiped away, as the work does. -->
         <service
             android:name=".Work"
             android:exported="false"
-            android:stopWithTask="true"
+            android:stopWithTask="false"
             android:foregroundServiceType="mediaProcessing|dataSync" />
         <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
         <provider

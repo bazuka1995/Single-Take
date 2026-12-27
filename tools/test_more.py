@@ -7,7 +7,7 @@ if S: os.makedirs(S,exist_ok=True)
 MOCK="""window.F={};window.L=[];window.ends=[];const say=(c,v)=>setTimeout(()=>fromApp('reply',{call:c,value:v}));
 const real=window.fetch;window.fetch=async u=>{if(!String(u).startsWith('takes/'))return real(u);const f=F[String(u).slice(6)];return f===undefined?new Response('',{status:404}):window._slow&&/original/.test(u)?new Promise(()=>{}):new Response(f)};
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.endsWith('/take.json')).map(k=>JSON.parse(F[k]))),ready(){window._ready=1},remove(id){L.push('remove '+id);for(const k of Object.keys(F))if(k.startsWith(id+'/'))delete F[k]},buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,
-nanoStatus(c){say(c,'none')},nanoWarm(){},pick(){},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(t){window._note=t},shareReport(){},ended(id,t,p){window._ended=[id,t,p]},
+nanoStatus(c){say(c,'none')},nanoWarm(){},pick(){},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(t){window._note=t},shareReport(){},ended(id,t,p){L.push('ended '+id);window._ended=[id,t,p]},
 save(c,id,n){window._save=()=>say(c,n)},write(id,n,b,a){if(window._full||!F[id+'/take.json'])return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);return true},
 writeMeta(id,j){if(window._fullList||!F[id+'/take.json'])return false;L.push('list '+id);F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])},
 gone(c){say(c,[])},inGallery(c,id,n){const r={};for(const x of n.split(','))if(F[id+'/'+x])r[x]=3e8;say(c,r)}};
@@ -45,7 +45,7 @@ with sync_playwright() as p:
     check('it says so, with a way to stop, and Android knows',[text('#makingText'),seen('#halt'),seen('#clips'),js("L.at(-1)")],['Making your slow motion',True,False,'working a'])
     js("_tell(.4)"); check('the bar moves',js("[document.querySelector('#making i').style.width,_p]"),['40%',[40,'Making your slow motion']])
     js("_ok()"); wait(700); check('it lands beside the original, like a frame',[kinds('a'),meta('a')['items'][4]['title'],meta('a')['items'][4]['type'],text('#label')],[WITH,'Your slow motion','video','Your slow motion'])
-    check('and all is let go',[js("L.slice(-2)"),seen('#making'),text('#toast'),js('_note').startswith('extra slow made in')],[['list a','working '],False,'Your slow motion is ready',True])
+    check('and all is let go, once everything is written and told',[js("L.slice(-3)"),seen('#making'),text('#toast'),js('_note').startswith('extra slow made in')],[['list a','ended a','working '],False,'Your slow motion is ready',True])
     see(5); stand(1); tap('#boomHere'); js("_ok()"); wait(700); check('then a boomerang',[js('_o.kind'),kinds('a').count('kept'),text('#label')],['boomerang',2,'Your boomerang'])
 
     # Failing and stopping.

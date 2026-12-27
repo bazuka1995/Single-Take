@@ -15,6 +15,9 @@ Not tested anywhere, so suspect these first:
   tried with a pretend crash
 - how HDR video looks
 - Gemini Nano without Google's usage reports (`TransportBackendDiscovery` in the manifest). If a top pick no longer says it was chosen by Nano, suspect this first
+- making a take after the app was swiped away, on a phone: how fast it goes on the page's own display, and whether the phone's maker ends it anyway. The report says
+  `swiped away while making`, `page: off to its own display` (or why not) and `page: back on screen`; `page gone` or no `take made` after that says it ended
+- a crash of the page, or a recording still being saved, just as the app is swiped away: only thought through
 - leaving the camera with the power button, and whether messages really stay silent while filming
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
 - the picture in the notification, the volume buttons, *+5 s*, the ticks in the hand, two fingers on a 4K photo, and how fast the original's row of frames fills on a phone
@@ -41,7 +44,7 @@ Not tested anywhere, so suspect these first:
 - `music.js`: composes the highlight music. `highlights` cuts to its beat. The developer listened to it (Dec 2026) and is happy with it, so leave it.
 - `makeClip` in `engine.js`, `askExtra` and `makeExtra` in `app.js`: one more clip for a take that's done.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
-- `MainActivity.kt`: WebView, bridge, videos coming in, sharing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
+- `Studio.kt`: the page (WebView), its bridge and videos coming in. One for the whole app; it outlives the screen. `MainActivity.kt`: the screen, and what needs one: choosing, permissions, cameras, sharing, editing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
 - `LensScreen.kt`: how the camera looks: buttons, words and where they go. It only draws and reports taps.
 - `LensActivity.kt`: the two-lens camera. It tries each `Plan` from best to worst. `TwinRecorder.kt`: writes both files on
   one clock, so a time means the same moment in both. A take made this way has `wide: {name, saved, shift}` in `take.json`.
@@ -61,7 +64,7 @@ Not tested anywhere, so suspect these first:
 - **One Record button** (`offerPhone` in `app.js`): a tap opens `LensActivity`, holding or swiping up offers the phone's camera. Without two
   usable lenses (`hasBoth`) it's always the phone's camera. The hint shows on five openings, or until the gesture is used. `tools/test_button.py` covers it.
 - **The icon's Record shortcut goes through `RecordActivity`**, which shows nothing and has its own task. Launchers clear the task a static shortcut points at, which would
-  end a take being made or a recording. A camera that's already open is only brought back, also when Android stopped the app behind it. `MainActivity` then does what a tap on Record does, in `onResume`, as results of closed screens come first.
+  end a recording. A camera that's already open is only brought back, also when Android stopped the app behind it. `MainActivity` then does what a tap on Record does, in `onResume`, as results of closed screens come first.
 - **`name` and `star` in `take.json` are the person's**, `title` is the automatic name; `called` picks. A save, a kept frame or a take being made can hold an older copy of the
   take, so `take.json` is only written by `put`, which lays `marks` (what was chosen since the page opened) over it. Never call `App.writeMeta` elsewhere. `tools/test_names.py` covers both.
 - **The page is told how high the keyboard is** (`--k`), as Android no longer makes room for it by itself.
@@ -138,7 +141,7 @@ Not tested anywhere, so suspect these first:
   doesn't start at 0. `open` narrows `start` and `end` to it, so everything must read those. The wide video gets the same part less `shift`. *Photo* (under the original) has the whole video.
 - **Only one video chosen or shared by itself is trimmed first** (`one`, from `importVideo`; it's never in `take.json`). With nobody there, or a take being
   made (both need the video hardware), all of it is used and a message says so; one that arrives with nobody there mustn't wait its turn behind an open question, or the notification stays. Anything that shows another screen ends the trimming with `leaveTrim(null)`, and the take stays, not finished.
-- **`letGo` stops the notification while a question is open**, but not when it goes straight on: `Work.stop` followed at once by `Work.start` leaves no service.
+- **`letGo` stops the notification while a question is open**, but not when it goes straight on: `Work.stop` followed at once by `Work.start` once left no service, and still makes the notification blink.
 - **The trim handles are real sliders** for a keyboard and TalkBack, but `trim.js` moves them for a finger: the browser's own jump to where the finger lands.
 - **`WEBGL_USE_SHAPES_UNIFORMS` must stay off**: with it, Human's models shared shaders and `centernet` saw one "dining table" or "zebra"
   over the whole picture for a whole run. That, not a weak model, is why pets were never found up to v0.1.27.
@@ -204,9 +207,15 @@ Not tested anywhere, so suspect these first:
 - **Looked for wasted work in Dec 2026 and found little else**: each clip decodes its own stretch, since keeping frames for the next one costs too much memory,
   and photos are decoded again at full size. Best left until a report from the phone says what's slow.
 - **Each job fails alone**: one clip that can't be made doesn't lose the rest.
-- **`Work.kt` only keeps the app alive.** The making happens in the page, which belongs to the activity, so swiping the app
-  away still ends it. `Page` hides from the WebView that it's off screen while it's busy, or its timers slow to a crawl.
-  The service can only start while the app is on screen, so the page calls `working('')` only when nothing is queued.
+- **`Work.kt` only keeps the app alive.** The making happens in the page, which belongs to `Studio`. `Page` hides from the WebView that it's off screen
+  while it's busy, or its timers slow to a crawl. The service can only start while the app is on screen, so the page calls `working('')` only when nothing is queued.
+- **Swiping the app away doesn't end the work** (`leave` and `attach` in `Studio.kt`; `stopWithTask` is false). Android spares a swiped app that has a foreground service, so
+  everything waiting has to keep that same one going. The next screen gets the page as it is, also when Android itself recreates the screen. With nothing being made the page goes with the screen, as before.
+- **A page without a screen gets a display of its own** (`OwnDisplay`): once it has been in a window and isn't any more, Chromium calls it hidden whatever `Page` says. It's a `Presentation`
+  on a private virtual display, which needs no permission, as big as the last screen. It has no surface: Android then sees a display that's off, just like a locked phone's, and nothing is drawn. If it can't be made, the page goes on slowly without.
+- **The WebView's context is a `MutableContextWrapper`**: the screen, or the app when there's none, or the closed screen stays in memory. Take the page out of its window first and change the context after, as the WebView signs off from whatever it signed up with.
+- **Work that ends with no screen gets one more second** (`keepGoing`), for the page's last writes and the notification. Then the page goes, and the service last: from then on Android may end the app. So in `app.js` `working('')` comes after everything else.
+- **Which take was too much is written down** (`crashed`), as with no screen there's no new page to tell, unless videos are still being copied in. The rest of the queue stays *Not finished*, as after any crash.
 - **Nano can't run off screen**: Android blocks it, service or not. Such a take is marked `later`, and `askLater` asks when
   the app is next on screen. It only reorders the best shots then; nothing is deleted, as some may have been saved.
 - **Nano is optional everywhere**: 30 s limit, and any odd reply is ignored in favour of our own scoring.

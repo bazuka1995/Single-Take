@@ -45,6 +45,7 @@ with sync_playwright() as p:
     start(); js("fromApp('unsure',{file:'r1.mp4'})"); wait(); yes(); check('Use it uses the recording',js("L.filter(x=>x.startsWith('recording'))"),['recording r1.mp4 true'])
     start(); js("fromApp('unsure',{file:'r1.mp4'})"); wait(); no(); check('Delete it deletes it',js("L.filter(x=>x.startsWith('recording'))"),['recording r1.mp4 false'])
     start(); js("fromApp('unsure',{file:'r1.mp4'})"); wait(); js('goBack()'); wait(); check('going back does neither',js("L.filter(x=>x.startsWith('recording'))"),[])
+    start(); js("fromApp('unsure',{file:'r1.mp4'});fromApp('hidden',{});fromApp('unsure',{file:'r1.mp4'});fromApp('shown',{})"); wait(); yes(); wait(400); check('offered again by a new screen, it’s still asked once',[js("L.filter(x=>x.startsWith('recording'))"),seen('#ask')],[['recording r1.mp4 true'],False])
 
     # A take that fails.
     NEW="take('new',{kinds:['original'],done:false,camera:%s})"

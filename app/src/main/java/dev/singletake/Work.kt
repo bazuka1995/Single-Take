@@ -19,7 +19,8 @@ import java.io.File
 
 /**
  * Keeps the app running while a take is being made and the person is elsewhere, with a notification that shows how far it
- * is. The work itself happens in the page: this only stops Android from freezing it or letting the phone sleep.
+ * is. The work itself happens in the page (see [Studio]): this only stops Android from
+ * freezing it, ending it when the app is swiped away, or letting the phone sleep.
  */
 class Work : Service() {
     private var awake: PowerManager.WakeLock? = null
@@ -66,7 +67,7 @@ class Work : Service() {
         private var percent = -1
         private var told = 0L
 
-        /** Call while the app is on screen: Android refuses it otherwise. */
+        /** Call while the app is on screen: Android refuses it otherwise. So one that's running has to go on until all the work is done. */
         fun start(c: Context) {
             if (running != null) return
             percent = -1; text = "Copying your video"
@@ -75,7 +76,8 @@ class Work : Service() {
             runCatching { c.startService(Intent(c, Work::class.java)) }.onFailure { Log.w("SingleTake", "background", it) }
         }
 
-        fun stop(c: Context) { c.stopService(Intent(c, Work::class.java)) }
+        /** Forgotten at once, so a start straight after it isn't taken for one that's running already. */
+        fun stop(c: Context) { running = null; c.stopService(Intent(c, Work::class.java)) }
 
         /** [now] shows it even if one was shown a moment ago. Android drops them when they come too fast. */
         fun progress(c: Context, percent: Int, text: String, now: Boolean = false) {
