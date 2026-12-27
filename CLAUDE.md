@@ -25,6 +25,7 @@ Not tested anywhere, so suspect these first:
 - the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
 - the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
 - Highlights of a two-lens video on a phone's own encoder, now that their frames come at uneven times
+- songs 1 to 4 of each mood: made by the rules and measured, but nobody has listened to them yet, on a phone's speaker or anywhere
 - H.264 encoding on a phone. The emulator only manages the Main profile (`clips use avc1.4d0028` in the log); a phone should
   do High, and logs nothing then.
 
@@ -41,7 +42,7 @@ Not tested anywhere, so suspect these first:
 - `detect.js`: finds people, animals and things. `tools/convert_finder.py` made its model.
 - `between.js`: makes the in-between frames of slow motion, on the GPU.
 - `trim.js`: the screen for picking a part of the video. `trim`, `mayMake` and `add` in `app.js` decide when it's shown.
-- `music.js`: composes the highlight music. `highlights` cuts to its beat. The developer listened to it (Dec 2026) and is happy with it, so leave it.
+- `music.js`: composes the highlight music. `highlights` cuts to its beat. Five songs for each mood: the developer listened to the first of each (song 0, Dec 2026) and is happy with it, so leave those.
 - `makeClip` in `engine.js`, `askExtra` and `makeExtra` in `app.js`: one more clip for a take that's done.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
 - `Studio.kt`: the page (WebView), its bridge and videos coming in. One for the whole app; it outlives the screen. `MainActivity.kt`: the screen, and what needs one: choosing, permissions, cameras, sharing, editing. `Takes.kt`: storage and gallery. `Nano.kt`: Gemini Nano.
@@ -159,6 +160,12 @@ Not tested anywhere, so suspect these first:
 - **`moments.json` holds what the Highlights need of the analysis** (up to 25 KB), so another version doesn't look at the video again. Not in `take.json`, which is read for every
   take each time the home screen is drawn. Older takes have none: they're analysed again, once. The best shots come from the take as it is now.
 - **`playful` music is only for other versions**: `styleFor` never picks it. Its `hop` branch in `compose` leaves the other tunes as they were.
+- **Songs take turns** (`nextSong` in `app.js`, the last one of each mood in `localStorage.songs`), as every film of a mood had the same one. The turn moves on in `used`, only once a film is
+  in its take. Without notes the next is 1, as everybody has heard 0. `song` in `take.json` goes beside `tune`; without it, it's 0. Another version gets a song the take lacks, so the same mood
+  and length is only refused when all five are there. The report has it after the mood.
+- **Songs 1 to 4 are data** (`SONGS` in `music.js`), and `score` turns them into notes without sound, which is what `tools/test_sound.py` checks against the chords. The beat is the mood's: it can't differ
+  per song, as the cuts and the lengths on the screen go by it. Loudness was worked out, not guessed: drums as in song 0, and the rest so that the whole is as loud as song 0, by power and as the ear hears it.
+  Their notes are added a second at a time (`suspend`), as every note still to come slows Chrome down: 30 s took 9 s in desktop Chrome, now under 2, and song 0 still 4. The same song twice differs by a ten-millionth, so never compare exactly.
 - **Highlights of a video at 22 to 29 or 31 to 58 fps keep each frame's own time** (`loose`). Fitted to 30, the two-lens camera's 28 showed one frame in 14 twice: a halt every half second.
   Above 45, frames are left out by time, not by count, as 60 can fall to 30 halfway. Where a video has no new frames for a while (a recording of a screen), the last is drawn again.
 - **Without music, a moment's sound goes on under the photo after it**, as it was dead silent there. If the next moment follows directly, that second is heard twice.
@@ -244,7 +251,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_engine.py video.mp4 out/engine [wide.mp4]  # writes every item, prints timings and scores
     python3 tools/test_ui.py video.mp4 out/ui [dark]       # screenshots of each screen, to look at: it checks nothing
     python3 tools/test_app.py [out]                        # what could lose a recording, settings, saving, and things that happen at once
-    python3 tools/test_sound.py                            # clicks in the music
+    python3 tools/test_sound.py                            # every song: clicks, loudness, wrong notes, and whether they differ
     python3 tools/test_button.py [out]                     # the Record button: tap, hold, swipe
     python3 tools/test_home.py [out]                       # ticking takes and deleting them
     python3 tools/test_space.py [out]                      # Free up space, with a pretend gallery
