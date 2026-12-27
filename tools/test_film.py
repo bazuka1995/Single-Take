@@ -20,14 +20,16 @@ const see=async blob=>{const i=new MB.Input({source:new MB.BlobSource(blob),form
  return {frames,wave}};
 /** Which second of the video is heard at `t`, from how often the wave crosses zero. Null if it's (nearly) silent. */
 const hear=(w,t)=>{const a=Math.round(t*RATE),n=RATE*.08;let first=0,last=0,k=0,e=0;for(let i=a;i<a+n;i++){e+=w[i]*w[i];if(w[i]<0&&w[i+1]>=0){const z=i+w[i]/(w[i]-w[i+1]);if(!k++)first=z;last=z}}return Math.sqrt(e/n)<.01?null:((k-1)*RATE/(last-first)-400)/100-(((first+last)/2-a)/RATE)};
-const videos={v30:await make(30,10),v28:await make(28,10),v53:await make(53,10),wide:await make(28,10,{wide:true,shift:.3}),covered:await make(28,10,{wide:true,black:true}),slower:await make(30,10,{times:[...Array(90).keys()].map(i=>i/60).concat([...Array(255).keys()].map(i=>1.5+i/30))}),screen:await make(60,10,{times:PAUSED})},out=[];
-const film=async(name,{video,tune='',size='usual',photos=3,wide=null,flat=false,secs=10})=>{let seed=5;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,m=E.readMoments(JSON.stringify({v:1,start:0,end:secs,style:'bright',frames:[...Array(60).keys()].map(i=>[(i+.5)/6,flat?.5:+rnd().toFixed(4),.03])}));
- const plan=E.cutPlan(m.frames,secs,secs,beatOf(tune||'bright'),Array(photos).fill(1),size),r=await E.makeClip(videos[video],{kind:'highlight',tune,size,shots:shots.slice(0,photos),moments:m,wide:wide&&{shift:.3,get:async()=>videos[wide]}}),{frames,wave}=await see(r.blob);
- let nth=0,shot=0;const parts=plan.parts.map(p=>{const end=p.at+p.n/30,here=frames.filter(f=>f.t>=p.at-1e-3&&f.t<end-1e-3),at=t=>hear(wave,t);
+const videos={v30:await make(30,10),v28:await make(28,10),v53:await make(53,10),wide:await make(28,10,{wide:true,shift:.3}),covered:await make(28,10,{wide:true,black:true}),slower:await make(30,10,{times:[...Array(90).keys()].map(i=>i/60).concat([...Array(255).keys()].map(i=>1.5+i/30))}),screen:await make(60,10,{times:PAUSED})},waves={},out=[];
+const film=async(name,{video,tune='',song,size='usual',photos=3,wide=null,flat=false,secs=10})=>{let seed=5;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,m=E.readMoments(JSON.stringify({v:1,start:0,end:secs,style:'bright',frames:[...Array(60).keys()].map(i=>[(i+.5)/6,flat?.5:+rnd().toFixed(4),.03])}));
+ const plan=E.cutPlan(m.frames,secs,secs,beatOf(tune||'bright'),Array(photos).fill(1),size),r=await E.makeClip(videos[video],{kind:'highlight',tune,song,size,shots:shots.slice(0,photos),moments:m,wide:wide&&{shift:.3,get:async()=>videos[wide]}}),{frames,wave}=await see(r.blob);
+ waves[name]=wave;let nth=0,shot=0;const parts=plan.parts.map(p=>{const end=p.at+p.n/30,here=frames.filter(f=>f.t>=p.at-1e-3&&f.t<end-1e-3),at=t=>hear(wave,t);
   return {shot:p.shot?shot++:null,a:p.a,b:p.b,at:p.at,end,here,sound:p.shot?[p.at+.15,p.at+.4,end-.25].map(t=>[t-p.at,at(t)]):[.15,.6,p.b-p.a-.25].map(t=>[t,at(p.at+t)])}});
  out.push({name,total:plan.total,last:frames.at(-1).t,parts,file:await new Promise(ok=>{const f=new FileReader();f.onload=()=>ok(f.result);f.readAsDataURL(r.blob)})})};
 await film('ordinary',{video:'v30'});await film('with music',{video:'v30',tune:'lively'});await film('28 a second, two lenses',{video:'v28',wide:'wide'});await film('53 a second',{video:'v53'});await film('60, then 30 a second',{video:'slower'});await film('a screen that stands still',{video:'screen'});await film('covered wide lens',{video:'v28',wide:'covered'});await film('one long shot',{video:'v30',photos:0,flat:true,size:'long'});
-return {out,PAUSED}}'''
+// How far apart the sound of two films is, which only differ in their music.
+await film('with music again',{video:'v30',tune:'lively'});await film('with music, another song',{video:'v30',tune:'lively',song:2});
+const apart=n=>{const a=waves['with music'],b=waves[n];return Math.sqrt(a.reduce((s,v,i)=>s+(v-(b[i]||0))**2,0)/a.length)};return {out,PAUSED,apart:[apart('with music again'),apart('with music, another song')]}}'''
 bad=0
 def check(name,ok,more=''):
     global bad; bad+=not ok; print('ok  ' if ok else 'FAIL',name,'' if ok else more)
@@ -60,5 +62,6 @@ with sync_playwright() as p:
         # Under a photo goes what came right after the moment before it, as far as the video has it.
         under=[(c['parts'][i-1]['b']+s[0],s[1]) for i,q in enumerate(c['parts']) if q['shot'] is not None for s in q['sound']]; under=[u for u in under if u[0]<9.8]
         if photos: check(f'{N}: and goes on under the photos',len(under)>3 and all(s is not None and abs(s-t)<.03 for t,s in under),under)
+    check('another song is really in the film',got['apart'][0]<.005 and got['apart'][1]>.03,got['apart'])
     b.close()
 sys.exit(1 if bad else 0)

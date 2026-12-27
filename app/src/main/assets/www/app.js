@@ -1,4 +1,4 @@
-import { makeTake, makeClip, lengths, readMoments, TUNES, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, timings } from './engine.js';
+import { makeTake, makeClip, lengths, readMoments, TUNES, songsOf, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, timings } from './engine.js';
 import { openTrim, closeTrim, canCut, clock, reel } from './trim.js';
 const $ = id => document.getElementById(id);
 const App = window.App;
@@ -181,6 +181,15 @@ $('kinds').append(...KINDS.flatMap(([k, name, about]) => {
   i.onchange = () => { i.checked ? off.delete(k) : off.add(k); try { localStorage.off = JSON.stringify([...off]); } catch {} follows(); };
   return l;
 }));
+/** The last song used of each mood, so the next film gets another. The first counts as used: up to v0.1.53 it was the only one. */
+const sung = (() => { try { return { ...JSON.parse(localStorage.songs) }; } catch { return {}; } })();
+/** The next song of a mood, passing over those in `have`, or if that's all of them, those in `same`. */
+function nextSong(tune, have = [], same = []) {
+  const n = songsOf(tune), last = Number.isInteger(sung[tune]) ? sung[tune] : 0, turn = [...Array(n).keys()].map(i => (Math.abs(last) + 1 + i) % n);
+  return turn.find(k => !have.includes(k)) ?? turn.find(k => !same.includes(k)) ?? turn[0];
+}
+/** Only once a film is there, or one that failed or was stopped would use up a song. */
+function used(tune, song) { if (!tune) return; sung[tune] = song; try { localStorage.songs = JSON.stringify(sung); } catch {} }
 /** The music means nothing without highlights. */
 function follows() { $('k-music').disabled = off.has('highlight'); }
 follows();
@@ -391,13 +400,13 @@ async function work(front) {
     if (nano === 'ready') App.nanoWarm();
     let nanoSays = ''; ready = Date.now() - began;
     const r = await makeTake(blob, {
-      progress, light: !!t.light, skip: [...off], music: !off.has('music'), evenCalm: off.has('calm'), taken: t.taken, part: t.part,
+      progress, light: !!t.light, skip: [...off], music: !off.has('music'), song: nextSong, evenCalm: off.has('calm'), taken: t.taken, part: t.part,
       wide: t.wide && { shift: t.wide.shift, get: async () => (await fetch(url(id, t.wide.name))).blob() },
       judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
-        const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best, tune: it.tune, at: it.at };
+        const base = String(++n).padStart(2, '0') + '-' + it.kind, item = { name: base + (it.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: it.kind, title: it.title, type: it.type, best: it.best, tune: it.tune, song: it.song, at: it.at };
         try { await write(id, item.name, it.blob); await write(id, item.thumb, it.thumb); } catch (e) { App.removeFiles(id, item.name + ',' + item.thumb); throw e; }
-        job.items.splice(-1 - chosen.length, 0, item); writeMeta(job);
+        job.items.splice(-1 - chosen.length, 0, item); writeMeta(job); used(it.tune, it.song);
         const c = cell(id, item); c.onclick = () => it.type === 'photo' ? peek(c, url(id, item.name)) : toast('You can play clips once the take is ready'); $('arrivals').append(c); $('arrivals').scrollLeft = $('arrivals').scrollTop = 1e6;
       },
     });
@@ -405,7 +414,7 @@ async function work(front) {
     // For other versions of the highlights. Without it they still work, only slower.
     if (job.items.some(i => i.kind === 'highlight')) await write(id, MOMENTS, new Blob([r.moments])).catch(e => console.warn('moments', e));
     Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, calm: r.calm, hdr: r.hdr, done: true }); writeMeta(job);
-    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s${t.part ? ` of ${t.seconds}` : ''}, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
+    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s${t.part ? ` of ${t.seconds}` : ''}, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.tune ? `${i.kind} (${i.tune} ${i.song})` : i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
     // On a line of its own, as the report cuts long ones short.
     note(() => `seconds: getting ready ${(ready / 1000).toFixed(1)}, ${timings()}`);
     const done = job; job = null;
@@ -813,6 +822,8 @@ async function makeExtra() {
     const blob = await (await read(t.id, original.name)).blob(), version = x.kind === 'highlight', shots = [];
     // The best shots as they are now, so without any that were deleted.
     if (version) for (const i of bests(t)) await read(t.id, i.name).then(r => r.blob()).then(b => shots.push(b), e => console.warn('shot', e));
+    // One the take doesn't have yet, or else not at this length.
+    if (version && x.tune) x.song = nextSong(x.tune, songsIn(t, x.tune), songsIn(t, x.tune, x.size));
     const r = await makeClip(blob, {
       ...x, shots, part: version ? t.part : null, light: !!t.light, taken: t.taken, moments: version ? await momentsOf(t.id) : null,
       remember: text => write(t.id, MOMENTS, new Blob([text])).catch(e => console.warn('moments', e)),
@@ -820,7 +831,7 @@ async function makeExtra() {
       progress: (p, text = x.doing) => { progress(p, text); if (extra === x && !x.stopped) $('makingText').textContent = text; },
     });
     const item = await addExtra(x, r); done = { ...r, item };
-    note(() => `extra ${x.kind}${version ? ` ${x.tune || 'no music'} ${r.size}` : ''} made in ${Math.round((Date.now() - began) / 1000)} s: ${timings()}`);
+    note(() => `extra ${x.kind}${version ? ` ${x.tune ? `${x.tune} ${x.song}` : 'no music'} ${r.size}` : ''} made in ${Math.round((Date.now() - began) / 1000)} s: ${timings()}`);
   } catch (e) {
     const m = e?.message || '';
     if (m !== 'stopped' && !x.stopped) {
@@ -836,7 +847,7 @@ async function makeExtra() {
 /** Puts a finished clip in its take, which may have been changed, or deleted, since it was asked for. */
 async function addExtra(x, r) {
   const base = `${x.kind === 'highlight' ? 'version' : 'keep'}-${Date.now()}`, version = x.kind === 'highlight';
-  const item = { name: base + '.mp4', thumb: base + '-t.jpg', kind: version ? 'highlight' : 'kept', title: version ? versionTitle(x.tune, r.size) : x.title, type: 'video', ...(version && { tune: x.tune, size: r.size }) };
+  const item = { name: base + '.mp4', thumb: base + '-t.jpg', kind: version ? 'highlight' : 'kept', title: version ? versionTitle(x.tune, r.size) : x.title, type: 'video', ...(version && { tune: x.tune, song: x.song, size: r.size }) };
   try {
     await write(x.id, item.name, r.blob); await write(x.id, item.thumb, r.thumb);
     // These hold a copy of the take's list and write it back when they're done.
@@ -844,7 +855,9 @@ async function addExtra(x, r) {
     // From here on nothing waits, so nothing can come in between.
     const t = list().find(t => t.id === x.id); if (!t || x.stopped) throw new Error('stopped');
     const place = items => { const n = items.findIndex(i => i.name === x.after), o = items.findIndex(i => i.kind === 'original'); return n >= 0 ? version ? n + 1 : n : o >= 0 ? o : items.length; };
-    t.items.splice(place(t.items), 0, item); writeMeta(t);
+    // A second one with this mood has the same name as the first.
+    if (version) { const { title } = item, taken = k => t.items.some(i => i.title === (k > 1 ? `${title} ${k}` : title)); let k = 1; while (taken(k)) k++; if (k > 1) item.title += ` ${k}`; }
+    t.items.splice(place(t.items), 0, item); writeMeta(t); if (version) used(x.tune, x.song);
     if (open?.t.id === x.id) slipIn(item, place(open.t.items), x.after); else fresh = item.name;
     return item;
   } catch (e) { App.removeFiles(x.id, item.name + ',' + item.thumb); throw e; }
@@ -869,6 +882,10 @@ const versionTitle = (tune, size) => ({ short: 'Short highlights', long: 'Long h
 const OTHER = { calm: 'playful', playful: 'bright', bright: 'playful', lively: 'bright' };
 /** Whether the take has a version with this tune and length. */
 const isThere = (t, tune, size) => t.items.some(i => i.kind === 'highlight' && i.tune === tune && (i.size || 'usual') === size);
+/** The songs of this mood that the take has, at any length or this one. Films from before there were more have the first. */
+const songsIn = (t, tune, size) => t.items.filter(i => i.kind === 'highlight' && i.tune === tune && (!size || (i.size || 'usual') === size)).map(i => i.song || 0);
+/** Whether another version with this tune and length would have nothing new: every song is there, or there's no music. */
+const isFull = (t, tune, size) => isThere(t, tune, size) && (!tune || new Set(songsIn(t, tune, size)).size >= songsOf(tune));
 /** What's being chosen: the version it comes from, and the tune and length so far. */
 let choice = null;
 function chips(box, all, value, then) {
@@ -883,10 +900,10 @@ function drawVersion() {
   if (long && long[choice.size] == null) choice.size = 'usual';
   chips('tunes', [...Object.entries(TUNES), ['', 'None']], choice.tune, v => { choice.tune = v; });
   chips('sizes', [['short', 'Short'], ['usual', 'Usual'], ['long', 'Long']].map(([k, name]) => [k, name, long?.[k] ? Math.round(long[k]) + ' s' : '', long && long[k] == null]), choice.size, v => { choice.size = v; });
-  const same = choice.tune === had.tune && choice.size === had.size, now = !same && isThere(t, choice.tune, choice.size) ? 'You already have this one.' : had.tune == null ? '' : `This one has ${had.tune ? TUNES[had.tune].toLowerCase() : 'no'} music${had.size === 'usual' ? '' : ` and is ${had.size}`}.`;
+  const same = choice.tune === had.tune && choice.size === had.size, full = isFull(t, choice.tune, choice.size), now = same ? 'Same mood, a different song.' : full ? 'You already have this one.' : isThere(t, choice.tune, choice.size) ? 'You already have one like this. It gets a different song.' : had.tune == null ? '' : `This one has ${had.tune ? TUNES[had.tune].toLowerCase() : 'no'} music${had.size === 'usual' ? '' : ` and is ${had.size}`}.`;
   const not = long && ['short', 'long'].filter(k => long[k] == null).map(k => k + 'er').join(' or ');
-  $('versionNote').textContent = [same ? 'That’s what this one has. Change something to make another.' : now, not && `Your video is too short for a ${not} one.`, !moments && 'The app didn’t keep its notes on this video, so it looks at it again first. That takes longer.'].filter(Boolean).join(' ');
-  $('versionGo').disabled = same;
+  $('versionNote').textContent = [same && full ? `${had.tune ? 'You already have every song of this mood at this length.' : 'That’s what this one has.'} Change something to make another.` : now, not && `Your video is too short for a ${not} one.`, !moments && 'The app didn’t keep its notes on this video, so it looks at it again first. That takes longer.'].filter(Boolean).join(' ');
+  $('versionGo').disabled = same && full;
 }
 $('again').onclick = async () => {
   if (extra) return toast('Another clip is being made. Try again when it’s done.');

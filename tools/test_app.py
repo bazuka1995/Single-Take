@@ -116,6 +116,18 @@ with sync_playwright() as p:
     start(''); arrive(NEW%'true'); js("_no('nothing')"); wait(400); check('one that failed has no picture',js('_ended'),['new','Nothing could be made from that video.',''])
     start(at=2); js("document.querySelector('.page:last-child video').currentTime=1"); tap('#grab'); js('_kept()'); wait(400); check('so does a frame that’s kept',type([i for i in meta()['items'] if i['kind']=='kept'][0].get('at')) in (int,float),True)
 
+    # Each film gets the next song of its mood, also if the notes about that are missing or broken.
+    FILM="_item('highlight',{type:'video',tune:'%s',song:_o.song('%s')})"
+    def film(mood='bright',end="_done()",take=NEW%'true'):
+        arrive(take); js(FILM%(mood,mood)); wait(); js(end); wait(400); return next((i.get('song') for i in meta('new').get('items',[]) if i.get('tune')),None)
+    start(''); check('take after take has another song, until they’ve all been',[film() for _ in range(6)],[1,2,3,4,0,1]); check('each mood takes its own turns',[film('calm'),film(),film('calm'),film()],[1,2,2,3])
+    js('goBack()'); pg.reload(); pg.wait_for_function('window._ready'); js("fromApp('shown',{})"); check('and they go on when the app is opened again',film(),4)
+    start(''); arrive(NEW%'true'); js("_o.song('bright')"); js("_no('nothing')"); wait(400); check('a film that wasn’t made uses up no song',film(),1)
+    arrive(NEW%'true'); js("_full=1;"+FILM%('bright','bright')+".catch(()=>0)"); wait(); js("_full=0;_no('nothing')"); wait(400); check('nor one there was no room for',film(),2)
+    start(''); arrive(NEW%'true'); js(FILM%('bright','bright')); wait(); js("_no('stopped')"); wait(400); js("fromApp('open',{id:'new'})"); wait(300); one=[i.get('song') for i in meta('new')['items']]; tap('#finish'); yes(); wait(300); js(FILM%('bright','bright')); wait(); js('_done()'); wait(400); check('trying a take again gives another one',[one,[i.get('song') for i in meta('new')['items']]],[[1,None],[2,None]])
+    for odd in ('','null','[1]','"x"','{bad','{"bright":"x"}','{"bright":-3}','{"bright":2.5}','{"bright":1e9}'):
+        start(''); js(f"localStorage.songs={json.dumps(odd)}"); pg.reload(); pg.wait_for_function('window._ready'); js("fromApp('shown',{})"); got=[film(),film()]; check(f'kept as {odd or "nothing"}, the songs still change',all(g in range(5) for g in got) and got[0]!=got[1] and json.loads(js('localStorage.songs')).get('bright')==got[1],True)
+
     # Favourites have a row of their own.
     js("localStorage.clear()"); pg.reload(); pg.wait_for_function('window._ready'); js("for(let i=1;i<=6;i++)take('f'+i,{star:true,created:i*1e10,taken:i*1e10});for(let i=1;i<=4;i++)take('n'+i,{created:i,taken:i});0"); js("fromApp('open',{id:'f1'});goBack()"); wait()
     row=lambda: js("[document.querySelectorAll('.favs').length,document.querySelectorAll('.favs .take').length,document.querySelectorAll('#takes>.take').length,document.querySelector('#takes').firstElementChild.className,Math.round(document.querySelector('.favs')?.scrollLeft)]"); check('favourites are in one row at the top',row(),[1,6,4,'day',0]); js("document.querySelector('.favs').scrollLeft=200"); js("fromApp('open',{id:'n1'});goBack()"); wait(); check('which stays where it was',row()[4],200)

@@ -3,7 +3,7 @@ import * as MB from './lib/mediabunny.min.mjs';
 import * as finder from './detect.js';
 import { between } from './between.js';
 import { compose, styleFor, beatOf } from './music.js';
-export { TUNES } from './music.js';
+export { TUNES, songsOf } from './music.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const even = v => Math.max(2, Math.round(v / 2) * 2);
@@ -739,9 +739,9 @@ async function slowMotion(src, A, longest, at = null) {
 }
 
 /** The video's own sound for each part, at the time it plays in the clip, with the music under it. */
-async function soundOf(src, parts, total, style) {
+async function soundOf(src, parts, total, style, song) {
   const rate = src.audio ? await src.audio.getSampleRate() : 48000, fade = 0.08;
-  const music = style ? await compose(style, total, rate).catch(e => { console.warn('music', e); return null; }) : null;
+  const music = style ? await compose(style, total, rate, song).catch(e => { console.warn('music', e); return null; }) : null;
   if (!src.audio && !music) return null;
   const mix = new AudioBuffer({ length: Math.ceil(total * rate), numberOfChannels: 2, sampleRate: rate });
   if (src.audio) try {
@@ -822,9 +822,10 @@ export function readMoments(text) {
 
 /**
  * The best few moments with the best photos between them, cut on the beat, with a slow push in on each and a film look. With a wide
- * video too, it opens on that, and a later moment starts wide and then cuts in close without a break. `tune` is the music, '' for none.
+ * video too, it opens on that, and a later moment starts wide and then cuts in close without a break. `tune` is the music, '' for none,
+ * and `song` which one of that mood.
  */
-async function highlights(src, A, longest, shots, tune, W, size = 'usual') {
+async function highlights(src, A, longest, shots, tune, W, size = 'usual', song = 0) {
   const beat = beatOf(tune || A.style || styleOf(A.frames)), fps = 30, { parts, total, len, nth } = cutPlan(A.frames, src.duration, src.end, beat, shots, size); expect(parts.reduce((n, p) => n + p.n, 0));
   // How many frames of each moment come from the wide video. The cut comes on a beat.
   for (const p of parts) {
@@ -832,7 +833,7 @@ async function highlights(src, A, longest, shots, tune, W, size = 'usual') {
     p.wide = n && W.has(p.a, p.a + (n - 1) / fps) && await wideShows(src, W, [0, 0.5, 1].map(k => p.a + k * (n - 1) / fps)) ? n : 0;
   }
   const share = W && wideShare([], W.width, W.height), wideSink = W && sinkFor(W, longest / share, 3);
-  const sink = sinkFor(src, longest, 3, true), soundAt = performance.now(), sound = await soundOf(src, parts, total, tune || null).catch(e => { console.warn('sound', e); return null; }); spend('sound', soundAt);
+  const sink = sinkFor(src, longest, 3, true), soundAt = performance.now(), sound = await soundOf(src, parts, total, tune || null, song).catch(e => { console.warn('sound', e); return null; }); spend('sound', soundAt);
   const old = canvas(sink.w, sink.h), oldCtx = old.getContext('2d');
   // The camera with two lenses films a little under 30 frames a second, or 60. Fitted to 30, a frame would come twice every half second and the
   // picture seem to stop, so then each frame keeps its own time. Of 53 a second, every other one is used.
@@ -960,7 +961,7 @@ export function applyVerdict(shots, v) {
  * too much for the phone the first time. `skip` lists kinds not to make. `wide` is the wide-angle video filmed at the same time, if
  * there is one: { get, shift }, where `get` gives its blob. `part` is the stretch to use, as in `open`.
  */
-export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, evenCalm = false, wide = null, part = null, taken = null, progress = () => {} }) {
+export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, song = () => 0, evenCalm = false, wide = null, part = null, taken = null, progress = () => {} }) {
   await rest(); counting = null; filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
   const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
   const src = await open(blob, part), failed = [], longest = light ? 1280 : 1920;
@@ -1022,7 +1023,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
       for (let i = 0; i < looks.length && i < shots.length; i++) await opened(shots[i], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
     }, 'filter');
     job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
-    if (src.duration >= 5) job('Cutting a highlight clip', async () => { const tune = music ? styleOf(A.frames) : ''; await clip('highlight', 'Highlights', await highlights(src, A, longest, shots, tune, W), { tune }); }, 'highlight');
+    if (src.duration >= 5) job('Cutting a highlight clip', async () => { const tune = music ? styleOf(A.frames) : '', which = tune ? { song: song(tune) } : {}; await clip('highlight', 'Highlights', await highlights(src, A, longest, shots, tune, W, 'usual', which.song), { tune, ...which }); }, 'highlight');
     job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
     job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest, most)), 'reverse');
     if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
@@ -1051,11 +1052,11 @@ export async function grab(blob, time) {
 
 /**
  * One more clip for a take that's done. `kind` is 'slow' or 'boomerang', around the time `at`, or 'highlight': another version of that, with this
- * `tune` ('' for none) and `size`. `shots` are the photos for it and `moments` what `readMoments` gave; without that the video is looked at again
+ * `tune` ('' for none), `song` and `size`. `shots` are the photos for it and `moments` what `readMoments` gave; without that the video is looked at again
  * and `remember` gets the text to keep. `had` is the tune and size of the version it comes from. Fails with 'stopped' after stop().
  * `part` is the stretch the take was made from, as in `open`. A chosen moment can be anywhere in the video, so it has none.
  */
-export async function makeClip(blob, { kind, at = 0, tune = '', size = 'usual', had = {}, shots = [], moments = null, remember = async () => {}, light = false, wide = null, part = null, taken = null, progress = () => {} }) {
+export async function makeClip(blob, { kind, at = 0, tune = '', song = 0, size = 'usual', had = {}, shots = [], moments = null, remember = async () => {}, light = false, wide = null, part = null, taken = null, progress = () => {} }) {
   await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
   const src = await open(blob, part), longest = light ? 1280 : 1920;
   let from = 0.03, told = -1; const tell = p => { const all = from + (1 - from) * p; if (all - told > 0.01) progress(told = all); };
@@ -1066,11 +1067,11 @@ export async function makeClip(blob, { kind, at = 0, tune = '', size = 'usual', 
       const text = noteMoments(await analyse(src, p => { if (p - told > 0.01) progress(0.03 + 0.67 * (told = p), 'Looking at your video again'); }), src);
       await remember(text); A = readMoments(text); from = 0.7; told = -1; await rest();
     }
-    // Making the same again, or nearly, helps nobody. With other music it's still worth it, at the usual length.
+    // Someone who asked for another length of the same mood has no use for the length it has. With another mood it's still worth it, at the usual one.
     const long = lengths(A, tune, shots.length), fits = long[size] != null, note = `Your video is too short for a ${size === 'long' ? 'longer' : 'shorter'} version`;
     if (!fits && tune === had.tune) throw new Error(note + '.');
     const W = wide && !light ? await openWide(wide, part) : null, nobody = { faces: [], objects: [], move: { amount: 0 } };
-    counting = { tell }; const r = await highlights(src, A, longest, shots.map(blob => ({ blob, f: nobody })), tune, W, fits ? size : 'usual');
+    counting = { tell }; const r = await highlights(src, A, longest, shots.map(blob => ({ blob, f: nobody })), tune, W, fits ? size : 'usual', song);
     return { blob: r.blob, thumb: r.poster, size: fits ? size : 'usual', note: fits ? '' : note + ', so it’s the usual length' };
   } finally { counting = null; }
 }
