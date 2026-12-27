@@ -44,6 +44,8 @@ import java.io.InputStream
 private const val HOST = "singletake.local"
 private const val MAX_BYTES = 1_500_000_000L
 private const val WIDE = "wide.mp4"
+/** How long the page has to end what it's making after Stop. */
+private const val PATIENCE = 40_000L
 
 /** A page that isn't told it's out of sight while it's [busy], or its timers slow to a crawl and the work with them. [around] is the screen it's on, or the app when there's none. */
 @SuppressLint("ViewConstructor")
@@ -163,7 +165,8 @@ object Studio {
         if (screen !== a) return
         shown = on
         if (!on) return send("hidden", JSONObject())
-        if (stuck) { drop("stuck"); keepGoing() }
+        // Android may only have frozen the app, so it gets a minute to say something.
+        if (stuck) { life = SystemClock.elapsedRealtime() - 9 * 60_000; main.postDelayed({ if (stuck) { drop("stuck"); keepGoing() } }, 61_000) }
         Work.seen(app); send("shown", JSONObject())
         if (skipped && !filming) askSkipped()
     }
@@ -218,16 +221,25 @@ object Studio {
     /** Stop was tapped. A page that hangs, or waits for something that never comes, does nothing with that, so then it's let go. Asking Nano can take 30 s. */
     private fun halting() {
         val p = page; val id = working; val at = SystemClock.elapsedRealtime(); halted = at
-        main.postDelayed({ if (page === p && working == id && halted == at && !filming) { drop("stopped"); keepGoing() } }, 40_000)
+        fun look() {
+            if (page !== p || working != id || halted != at) return
+            // Not while the camera is open, as the making rests then, nor just after a sign of life.
+            val left = if (filming) PATIENCE else PATIENCE - (SystemClock.elapsedRealtime() - maxOf(at, life))
+            if (left > 0) main.postDelayed(::look, left) else { drop("stopped"); keepGoing() }
+        }
+        look()
     }
 
     /** A new page after one that's gone. With nobody there, it's only for videos still being copied in: the next screen starts one otherwise. */
     private fun renew() {
-        if (screen == null && copies == 0) return
+        if (screen == null && !busy) return
+        // What has come in meanwhile is for after it knows how things are, or it could ask something with nobody there.
+        val came = waiting.toList(); waiting.clear()
         startPage()
         filming = filming // The new page doesn't know.
         if (!shown) send("hidden", JSONObject()) // Or it plays the video to nobody.
         crashed()
+        waiting.addAll(came)
         if (screen != null) { if (filming) skipped = true else offerRecordings() }
     }
 

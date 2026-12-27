@@ -30,7 +30,7 @@ async function toBlob(c, q = 0.94) {
 const ENDS = new Set(['storage', 'stopped']);
 let stopping = false;
 /** Ends the take being made as soon as it can: makeTake then fails with 'stopped'. Call stop(false) before each take. */
-export const stop = (on = true) => { stopping = on; };
+export const stop = (on = true) => { stopping = on; if (!on) { alive = () => {}; said = performance.now(); } };
 const check = () => { if (stopping) throw new Error('stopped'); };
 let gate = null, release = null;
 /** Pauses the making, while something else needs the phone's video hardware, and lets it go on again. */
@@ -263,7 +263,7 @@ async function facesOf(ai, r, cv) {
 }
 
 export async function analyse(src, tick = () => {}) {
-  let at = performance.now(); const ai = await loadAI().catch(e => { console.warn('AI unavailable', e); return null; });
+  let at = performance.now(); const ai = await loadAI().catch(e => { console.warn('AI unavailable', e); return null; }); await rest(); // It can take long, and Stop may have been tapped.
   at = spend('starting AI', at);
   // Long videos get more looks, to find the action, but the AI only sees up to 90 of them.
   const count = Math.round(clamp(src.duration * 6, 12, 400)), every = Math.ceil(count / 90), step = src.duration / count;

@@ -3,12 +3,12 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (25 Dec 2026, release v0.1.53)
+## State (27 Dec 2026, release v0.1.60)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
 Not tested anywhere, so suspect these first:
-- Gemini Nano's real replies (the emulator has no AICore; only `readVerdict` and a pretend reply have been tested)
+- Gemini Nano's choices of the top pick. Its titles do work on the phone (Dec 2026). The emulator has no AICore, so there only `readVerdict` and a pretend reply are tested
 - recording through the camera app, and choosing or sharing in a video from another app (the emulator test uses a debug-only
   `testFile` extra that skips `importVideo`)
 - the page crashing for lack of memory (`onRenderProcessGone`): the restart and the lighter second try have only been
@@ -219,7 +219,7 @@ Not tested anywhere, so suspect these first:
 - **Swiping the app away doesn't end the work** (`leave` and `attach` in `Studio.kt`; `stopWithTask` is false). Android spares a swiped app that has a foreground service, so
   everything waiting has to keep that same one going. The next screen gets the page as it is, also when Android itself recreates the screen. With nothing being made the page goes with the screen, as before.
 - **A take that hangs can still be ended**: *Stop*, in the page or the notification, first lets the page end it by itself, so what's finished is kept and the next take goes on. If the same work is still there after
-  40 s, or a page has said nothing for 10 minutes when the app is swiped away or comes back on screen (`stuck`), `drop` ends the page's process. All WebViews share one process, so a new page made beside one that hangs would hang too: hence
+  40 s, or a page has said nothing for 10 minutes when the app is swiped away or opened again (`stuck`; just brought back, it gets a minute more), `drop` ends the page's process. All WebViews share one process, so a new page made beside one that hangs would hang too: hence
   `dying` and `gone`. What waited in line then says *Not finished*. `alive` in `engine.js` says something once a minute, as one clip of a long video can take that long. `ci/try.sh` hangs a page for real (`testHang`).
 - **Edit opens the copy in the gallery**, and makes one if there's none (`edit` in `Studio.kt`). Google Photos refuses anything from the app's own files, photos and clips alike ("Video editing is not
   supported for the specified video file"): tried on the emulator in Dec 2026 with five files both ways. `ci/try.sh` opens a clip in its editor. The original of a video that was chosen or shared has no copy of ours there, so that's asked about first.
