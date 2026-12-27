@@ -147,6 +147,19 @@ for i in $(seq 1 10); do sleep 3; top | grep -q "$G/.*ditor" && break; done; sho
 top | grep -q "$G/.*ditor" || { echo "Missing: Google Photos' editor after Edit"; adb logcat -d | grep -E "START u0|Toast" | tail -8 | cut -c1-300; exit 1; }
 adb shell am force-stop $G; sleep 2; adb shell am start -W -n $P/.MainActivity --es open "$ID"; sleep 6
 tap "Share"; sleep 5; shot 5-share; echo "On top after Share: $(adb shell dumpsys activity activities | grep -m1 -i "topResumedActivity" | tr -d "\r")"; adb shell input keyevent BACK
+# A moment of the original, pinned, becomes a photo beside everything that's there. The original plays first, and uiautomator can't look until it stands still.
+sleep 6; tap "Original, 1" || { echo "Missing: the original in the take"; exit 1; }
+sleep 10; tap "Pin moments" || { echo "Missing: the button for pinning"; exit 1; }
+sleep 6; tap "Pin" || { echo "Missing: Pin"; exit 1; }
+sleep 2; tap "Highlights"; sleep 1; shot 5c-pinned; adb shell run-as $P cat files/takes/$ID/take.json | grep -q '"pins":\[' || { echo "Missing: the pin in the take"; exit 1; }
+tap "Make them" || { echo "Missing: the button that makes them"; exit 1; }
+for i in $(seq 1 30); do sleep 5; PINNED=$(adb shell run-as $P cat files/takes/$ID/take.json); echo "$PINNED" | grep -q '"of":"photo"' && break; done; sleep 4; shot 5d-made
+echo "$T" > tryout/before.json; echo "$PINNED" > tryout/pinned.json
+python3 - <<'PY' || { echo "Missing: a photo of the pin, beside all the rest"; adb shell run-as $P cat files/report.txt | tail -4; exit 1; }
+import json, sys
+a, b = [[i['name'] for i in json.load(open(f'tryout/{n}.json'))['items']] for n in ('before', 'pinned')]
+print('Pinned:', len(a), 'items, then', len(b)); sys.exit(not set(a) < set(b) or len(b) != len(a) + 1)
+PY
 adb logcat -d -s SingleTake SingleTakeWeb AndroidRuntime chromium cr_MediaCodecBridge > tryout/log.txt
 echo "$T" > tryout/take.json
 mkdir -p tryout/items; for f in $(adb shell run-as $P ls files/takes/$ID | tr -d '\r'); do adb exec-out run-as $P cat files/takes/$ID/$f > tryout/items/$f; done
