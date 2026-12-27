@@ -3,6 +3,7 @@ import * as MB from './lib/mediabunny.min.mjs';
 import * as finder from './detect.js';
 import { between } from './between.js';
 import { compose, styleFor, beatOf } from './music.js';
+import { TRAITS, liking } from './taste.js';
 export { TUNES, songsOf } from './music.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -353,6 +354,22 @@ function score(frames) {
     f.action = clear * (0.7 * move[i] + 0.3 * f.sharp + 0.3 * subject);
   });
 }
+/** What kind of moment a frame is, in the numbers of `TRAITS` in taste.js. */
+export function traitsOf(f) {
+  const alive = f.objects.filter(isAlive), most = k => Math.max(0, ...f.faces.map(x => x[k]));
+  return [most('smile'), most('facing'), +(f.faces.length > 0), +(f.faces.length > 0 || alive.some(o => o.label === 'person')), +alive.some(isPet),
+    clamp(Math.sqrt(Math.max(0, ...[...f.faces, ...alive].map(o => o.w * o.h)))), clamp(f.faces.length / 4), isMoving(f) ? clamp(Math.sqrt(10 * f.own)) : 0];
+}
+/** The least a frame may score, against the best, to be a good one, as in `pickBest`. A blur, shut eyes or a place that everyone has left scores less. */
+const GOOD = 0.72;
+/**
+ * Leans a little towards what the person likes, from the moments they pinned before: `lean` is by how much each frame counts for more or less. One that
+ * isn't good never counts for more, however much it's what they like, and whether it's good goes by its own score.
+ */
+export function leanTo(frames, taste) {
+  const top = Math.max(...frames.map(f => f.score)), by = liking(taste, frames.map(traitsOf));
+  frames.forEach((f, i) => { f.lean = f.score < GOOD * top ? Math.min(0, by[i]) : by[i]; });
+}
 
 /** A quarter of the size of what `measure` keeps, for lining frames up quickly. */
 function quarter(m) {
@@ -402,7 +419,7 @@ export function alike(a, b, slack = 1) {
 /** Picks good moments that are apart in time and don't look alike. */
 export function pickBest(frames, want) {
   const span = frames[frames.length - 1].t - frames[0].t || 1, chosen = [];
-  const order = frames.filter(f => f.seen !== false).sort((a, b) => b.score - a.score), above = k => order.filter(f => f.score >= order[0].score * k);
+  const liked = f => f.score * (1 + (f.lean || 0)), order = frames.filter(f => f.seen !== false).sort((a, b) => liked(b) - liked(a)), top = Math.max(...order.map(f => f.score)), above = k => order.filter(f => f.score >= top * k);
   // Rather a few different shots than a full set of near copies: the last, loosest passes only make it up to three. The very last is
   // for videos with hardly any good frames. If the good ones are just alike, it would only add blinks and people looking away.
   for (const [gap, differ, enough, good] of [[span / (want * 1.6), 0.03, want, 0.72], [span / (want * 2), 0.018, want, 0.72], [span / (want * 4), 0, Math.min(3, want), 0.72], [span / (want * 4), 0, Math.min(3, want), 0.5]])
@@ -795,6 +812,34 @@ export function cutPlan(frames, duration, end, beat, shots, size = 'usual') {
   let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
   return { parts, total, len, nth };
 }
+/** The shortest video that highlights are made of, in seconds. */
+export const FILM = 5;
+/**
+ * The same for moments the person pinned: a stretch around each, in order. The fewer there are the longer each is, or a single one would hardly be a film. Those
+ * that overlap, or have less than a beat between them, become one. After a moment may come its own photo: `shots` has one for each pin, or nothing.
+ */
+export function pinPlan(pins, start, end, beat, shots) {
+  const fps = 30, parts = []; let len, clips, count = pins.length;
+  // Whole beats, all of it in the video. Longer than the video is all of the video.
+  const fit = c => { const long = Math.ceil((c.b - c.a) / beat - 0.01) * beat, a = clamp((c.a + c.b - long) / 2, start, Math.max(start, end - long)); return { ...c, a, b: Math.min(end, a + long) }; };
+  // If some become one, there are fewer than there were pins, so they get longer.
+  for (;; count = clips.length) {
+    len = Math.max(2, Math.round((1 + 3 / count) / beat)) * beat; clips = [...pins].sort((a, b) => a - b).map(t => ({ a: t - len / 2, b: t + len / 2, pins: [t] }));
+    for (let before = 0; before !== clips.length;) {
+      before = clips.length;
+      clips = clips.map(fit).reduce((all, c) => { const last = all.at(-1); if (last && c.a - last.b < beat - 1e-6) { last.b = Math.max(last.b, c.b); last.pins = [...last.pins, ...c.pins]; } else all.push(c); return all; }, []);
+    }
+    if (clips.length >= count) break;
+  }
+  // Up to four photos, evenly spread, the last at the end. Not after a stretch that the end of the video cut off, as it would come off the beat.
+  const many = Math.min(4, clips.length);
+  clips.forEach((c, i) => {
+    c.nth = i; parts.push(c); const [shot] = c.pins.slice(c.pins.length >> 1).concat(c.pins).map(t => shots[pins.indexOf(t)]).filter(Boolean), whole = Math.abs((c.b - c.a) / beat - Math.round((c.b - c.a) / beat)) < 0.01;
+    if (shot && whole && Math.floor((i + 1) * many / clips.length) > Math.floor(i * many / clips.length)) parts.push({ shot, a: 0, b: 2 * beat });
+  });
+  let total = 0; for (const p of parts) { p.n = Math.max(1, Math.round((p.b - p.a) * fps)); p.at = total; total += p.n / fps; }
+  return { parts, total, len, nth: clips.length };
+}
 /** How many seconds each length would be with this tune, or null where it wouldn't really differ from the usual. */
 export function lengths(m, tune, photos) {
   const all = {}, shots = Array(photos).fill({});
@@ -808,28 +853,31 @@ const styleOf = frames => styleFor(frames.reduce((n, f) => n + f.move.amount, 0)
 /** The little of the analysis that the highlights need, as text, so another version doesn't have to look at the whole video again. */
 export function noteMoments(A, { start, end }) {
   const r = v => +v.toFixed(4); // Not the times: evenly spaced, a rounded one can fall just outside a stretch.
-  return JSON.stringify({ v: 1, start, end, style: styleOf(A.frames), frames: A.frames.map(f => { const s = subjectOf(f); return [f.t, ...[f.action, f.move.amount, ...s ? [s.x, s.y, s.w, s.h] : []].map(r)]; }) });
+  // For learning from what's pinned: what kind of moment each frame is that the AI looked at.
+  const looks = A.frames.filter(f => f.seen).map(f => [+f.t.toFixed(2), ...traitsOf(f).map(v => +v.toFixed(2))]);
+  return JSON.stringify({ v: 1, start, end, style: styleOf(A.frames), ...looks.length && { looks }, frames: A.frames.map(f => { const s = subjectOf(f); return [f.t, ...[f.action, f.move.amount, ...s ? [s.x, s.y, s.w, s.h] : []].map(r)]; }) });
 }
-/** What `noteMoments` wrote, as far as the highlights go. Gives null if it can't be used. */
+/** What `noteMoments` wrote. Gives null if the highlights can't use it. `looks` is empty in notes from before there were pins. */
 export function readMoments(text) {
   try {
     const m = JSON.parse(text), start = Math.max(0, m.start), kept = m.frames.filter(([t]) => t >= 0); if (m.v !== 1 || !kept.length || !(m.end > start)) return null;
     beatOf(m.style);
     // Notes from before v0.1.44 may hold what another app had cut off, before 0. See `open`.
-    return { ...m, start, frames: kept.map(([t, action, amount, x, y, w, h]) => ({ t, action, move: { amount, x: 0.5, y: 0.5 }, faces: [], objects: [], about: w == null ? null : { x, y, w, h } })) };
+    const looks = (Array.isArray(m.looks) ? m.looks : []).filter(l => Array.isArray(l) && l.length === TRAITS.length + 1 && l.every(Number.isFinite)).map(([t, ...traits]) => [t, traits]);
+    return { ...m, start, looks, frames: kept.map(([t, action, amount, x, y, w, h]) => ({ t, action, move: { amount, x: 0.5, y: 0.5 }, faces: [], objects: [], about: w == null ? null : { x, y, w, h } })) };
   } catch { return null; }
 }
 
 /**
  * The best few moments with the best photos between them, cut on the beat, with a slow push in on each and a film look. With a wide
  * video too, it opens on that, and a later moment starts wide and then cuts in close without a break. `tune` is the music, '' for none,
- * and `song` which one of that mood.
+ * and `song` which one of that mood. With `pins` it's made of those moments, and `shots` has the photo of each.
  */
-async function highlights(src, A, longest, shots, tune, W, size = 'usual', song = 0) {
-  const beat = beatOf(tune || A.style || styleOf(A.frames)), fps = 30, { parts, total, len, nth } = cutPlan(A.frames, src.duration, src.end, beat, shots, size); expect(parts.reduce((n, p) => n + p.n, 0));
-  // How many frames of each moment come from the wide video. The cut comes on a beat.
+async function highlights(src, A, longest, shots, tune, W, size = 'usual', song = 0, pins = null) {
+  const beat = beatOf(tune || A.style || styleOf(A.frames)), fps = 30, { parts, total, len, nth } = pins ? pinPlan(pins, src.start, src.end, beat, shots) : cutPlan(A.frames, src.duration, src.end, beat, shots, size); expect(parts.reduce((n, p) => n + p.n, 0));
+  // How many frames of each moment come from the wide video. The cut comes on a beat. A pinned moment is seen as it was pinned, so there it comes before the pin, also in the first one.
   for (const p of parts) {
-    const n = !W || p.shot ? 0 : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
+    const n = !W || p.shot ? 0 : p.pins ? (p.nth === 0 || p.nth === 2) && Math.round(Math.floor((Math.min(p.pins[0] - p.a, len / 2) + 1e-6) / beat) * beat * fps) : p.nth === 0 && nth > 1 ? p.n : p.nth === 2 || nth === 1 ? Math.min(p.n, Math.round(Math.floor(len / beat / 2) * beat * fps)) : 0;
     p.wide = n && W.has(p.a, p.a + (n - 1) / fps) && await wideShows(src, W, [0, 0.5, 1].map(k => p.a + k * (n - 1) / fps)) ? n : 0;
   }
   const share = W && wideShare([], W.width, W.height), wideSink = W && sinkFor(W, longest / share, 3);
@@ -842,7 +890,7 @@ async function highlights(src, A, longest, shots, tune, W, size = 'usual', song 
     for (const [pi, p] of parts.entries()) {
       // A moment that goes on where the last one ended is the same shot: a transition would show it twice over. The push in just turns back.
       const q = parts[pi - 1], same = q && !q.shot && !p.shot && p.a - q.b < 0.05 && q.wide < q.n && !p.wide;
-      const f = p.f = same ? q.f : p.shot?.f || A.frames.reduce((x, y) => Math.abs(y.t - p.a) < Math.abs(x.t - p.a) ? y : x);
+      const at = p.pins?.[0] ?? p.a, f = p.f = same ? q.f : p.shot?.f || A.frames.reduce((x, y) => Math.abs(y.t - at) < Math.abs(x.t - at) ? y : x);
       const s = f.about || subjectOf(f) || { x: 0.4, y: 0.4, w: 0.2, h: 0.2 }, cx = clamp(s.x + s.w / 2), cy = clamp(s.y + s.h / 2);
       if (pi) oldCtx.drawImage(ctx.canvas, 0, 0);
       const still = p.shot && await createImageBitmap(p.shot.blob, { resizeWidth: Math.round(w * 1.1), resizeQuality: 'high' });
@@ -959,9 +1007,10 @@ export function applyVerdict(shots, v) {
  * Makes everything. `emit` gets each finished item: {kind, title, type, blob, best?}. One that fails is skipped, so a
  * phone that can't make one sort of clip still gives the rest. `light` makes smaller photos and clips, for a video that was
  * too much for the phone the first time. `skip` lists kinds not to make. `wide` is the wide-angle video filmed at the same time, if
- * there is one: { get, shift }, where `get` gives its blob. `part` is the stretch to use, as in `open`.
+ * there is one: { get, shift }, where `get` gives its blob. `part` is the stretch to use, as in `open`. `taste` is what was learned from pins, as in
+ * taste.js: it leans the choice of the photos and of what's in the Highlights, a little.
  */
-export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, song = () => 0, evenCalm = false, wide = null, part = null, taken = null, progress = () => {} }) {
+export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, song = () => 0, evenCalm = false, wide = null, part = null, taken = null, taste = null, progress = () => {} }) {
   await rest(); counting = null; filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
   const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
   const src = await open(blob, part), failed = [], longest = light ? 1280 : 1920;
@@ -969,6 +1018,9 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   at = spend('opening', at);
   progress(0.02, src.duration > 120 ? 'Watching your video. It’s a long one, so this takes a while' : 'Watching your video');
   const A = await analyse(src, p => progress(0.02 + p * 0.48, 'Finding the best moments'));
+  if (taste) leanTo(A.frames, taste);
+  // What the Highlights choose from. The notes get the same, so that another version has the same moments.
+  const film = taste ? { ...A, frames: A.frames.map(f => ({ ...f, action: f.action * (1 + f.lean) })) } : A;
   // When nothing happens, a photo or two and the fast forward say it all. Looking around a place gives a little more.
   const calm = A.calm && src.duration >= 5 && !evenCalm, around = calm && median(A.frames.map(f => f.move.amount)) > 0.07;
   const best = pickBest(A.frames, calm ? around ? 3 : 2 : Math.round(clamp(src.duration / 2.5, 3, 5)));
@@ -1023,7 +1075,7 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
       for (let i = 0; i < looks.length && i < shots.length; i++) await opened(shots[i], img => photo('filter', looks[i][1], styled(img, looks[i][0])));
     }, 'filter');
     job('Making a collage', async () => { if (shots.length >= 3) await photo('collage', 'Collage', await collage(shots, opened)); }, 'collage');
-    if (src.duration >= 5) job('Cutting a highlight clip', async () => { const tune = music ? styleOf(A.frames) : '', which = tune ? { song: song(tune) } : {}; await clip('highlight', 'Highlights', await highlights(src, A, longest, shots, tune, W, 'usual', which.song), { tune, ...which }); }, 'highlight');
+    if (src.duration >= FILM) job('Cutting a highlight clip', async () => { const tune = music ? styleOf(A.frames) : '', which = tune ? { song: song(tune) } : {}; await clip('highlight', 'Highlights', await highlights(src, film, longest, shots, tune, W, 'usual', which.song), { tune, ...which }); }, 'highlight');
     job('Making a boomerang', async () => clip('boomerang', 'Boomerang', await boomerang(src, A)), 'boomerang');
     job('Playing it backwards', async () => clip('reverse', 'Reverse', await reverse(src, A, longest, most)), 'reverse');
     if (src.duration >= 2) job('Slowing down the action', async () => clip('slow', 'Slow motion', await slowMotion(src, A, longest)), 'slow');
@@ -1033,12 +1085,17 @@ export async function makeTake(blob, { emit, judge, light = false, skip = [], mu
   const clips = 4; let done = 0;
   const weight = j => /shots|Crop|looks|collage|wide/i.test(j[0]) ? 1 : clips, total = jobs.reduce((n, j) => n + weight(j), 0);
   for (const j of jobs) {
-    progress(0.5 + 0.5 * done / total, j[0]); at = performance.now(); during = { parts: {} };
-    try { await j[1](); } catch (e) { if (ENDS.has(e?.message)) throw e; console.warn(j[0], e); failed.push(j[0] + ': ' + (e?.message || e)); } finally { const { parts } = during; during = null; spend(j[0], at); Object.assign(spent[j[0]].parts, parts); }
+    progress(0.5 + 0.5 * done / total, j[0]); await alone(j, failed);
     done += weight(j); await breathe(); await rest();
   }
   progress(1, 'Done');
-  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, fps: src.fps, quiet: A.quiet, calm, analysis: A, moments: noteMoments(A, src) };
+  return { duration: src.duration, width: src.width, height: src.height, hdr: src.hdr, failed, title, judged, fps: src.fps, quiet: A.quiet, calm, analysis: A, moments: noteMoments(film, src) };
+}
+
+/** Does one job, `[label, fn]`, and times it, together with others of the same name. If it fails the others still go on, unless everything has to stop. */
+async function alone([label, fn], failed) {
+  const at = performance.now(); during = { parts: {} };
+  try { await fn(); } catch (e) { if (ENDS.has(e?.message)) throw e; console.warn(label, e); failed.push(label + ': ' + (e?.message || e)); } finally { const { parts } = during; during = null; spend(label, at); for (const [k, p] of Object.entries(parts)) { const q = spent[label].parts[k] ??= { s: 0, n: 0, parts: {} }; q.s += p.s; q.n += p.n; } }
 }
 
 /** One frame of the video as a full-size photo. */
@@ -1074,4 +1131,48 @@ export async function makeClip(blob, { kind, at = 0, tune = '', song = 0, size =
     counting = { tell }; const r = await highlights(src, A, longest, shots.map(blob => ({ blob, f: nobody })), tune, W, fits ? size : 'usual', song);
     return { blob: r.blob, thumb: r.poster, size: fits ? size : 'usual', note: fits ? '' : note + ', so it’s the usual length' };
   } finally { counting = null; }
+}
+
+/** How far to look for a sharper frame than the pinned one, in seconds. Any further, it could be another expression. The first may have begun a frame earlier, so it's within 0.1. */
+const VERY_NEAR = 0.06;
+/**
+ * What the person asked for of the moments they pinned, for a take that's done. `pins` are times in the whole video, `kinds` some of 'photo', 'highlight', 'slow' and
+ * 'boomerang'. `emit` gets each item as soon as it's there, as in `makeTake`; it may fail with 'stopped' or 'storage', which ends the rest. `moments` is what `readMoments`
+ * gave: it only says where someone is, and without it nothing is looked at again. Gives what failed. Fails with 'stopped' after stop().
+ */
+export async function makePins(blob, { pins, kinds, emit, moments = null, tune = '', song = 0, light = false, wide = null, taken = null, progress = () => {} }) {
+  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
+  const src = await open(blob), longest = light ? 1280 : 1920, size = light ? fitSize(src, 1920) : { w: src.width, h: src.height }, has = k => kinds.includes(k), film = has('highlight') && src.duration >= FILM;
+  // Everyone's place, but only from close by: the notes may be of a part of the video.
+  const nobody = { faces: [], objects: [], move: { amount: 0 }, about: null }, looked = moments?.frames || [];
+  const near = t => looked.reduce((a, f) => Math.abs(f.t - t) < Math.abs((a?.t ?? Infinity) - t) ? f : a, null), here = pins.map(t => { const f = near(t); return { ...nobody, t, about: f && Math.abs(f.t - t) < 1 ? f.about : null }; });
+  const shots = pins.map(() => null), jobs = [], clip = (kind, title, r, more) => emit({ kind, title, type: 'video', blob: r.blob, thumb: r.poster, ...more });
+  if (has('photo') || film) {
+    const full = new MB.VideoSampleSink(src.video);
+    pins.forEach((t, i) => jobs.push([has('photo') ? 'Making your photos' : 'Picking photos for your highlights', async () => {
+      // As sharp as it gets where they are, if that's known.
+      const { about } = here[i], f = await refine(src, { ...nobody, t: clamp(t, src.start, src.end - 0.001), objects: about ? [{ ...about, label: '', score: 1 }] : [] }, VERY_NEAR / 0.6), sample = await sampleAt(full, f.t);
+      if (!sample) throw new Error('No frame there');
+      const img = canvas(size.w, size.h);
+      try { sample.draw(img.getContext('2d'), 0, 0, img.width, img.height); } finally { sample.close(); }
+      const shot = { blob: await toBlob(img), thumb: await thumb(img), f: here[i] }; img.width = img.height = 0;
+      if (film) shots[i] = shot;
+      if (has('photo')) await emit({ kind: 'photo', title: 'Your photo', type: 'photo', blob: shot.blob, thumb: shot.thumb, at: f.t });
+    }, 1]));
+  }
+  if (film) jobs.push(['Cutting your highlights', async () => {
+    const W = wide && !light ? await openWide(wide, null) : null;
+    await clip('highlight', 'Your highlights', await highlights(src, { frames: here, style: moments?.style || 'bright' }, longest, shots, tune, W, 'usual', song, pins), { tune, ...tune && { song } });
+  }, 6]);
+  for (const [k, title, label, make] of [['slow', 'Your slow motion', 'Making your slow motion', t => slowMotion(src, null, longest, t)], ['boomerang', 'Your boomerang', 'Making your boomerang', t => boomerang(src, null, t)]])
+    if (has(k)) for (const t of pins) jobs.push([label, async () => clip(k, title, await make(t)), 4]);
+  const failed = [], total = jobs.reduce((n, j) => n + j[2], 0); let done = 0, told = -1;
+  try {
+    for (const j of jobs) {
+      await rest(); progress(told = 0.02 + 0.98 * done / total, j[0]);
+      const from = done; counting = { tell: p => { const all = 0.02 + 0.98 * (from + p * j[2]) / total; if (all - told > 0.01) progress(told = all, j[0]); } };
+      await alone(j, failed); done += j[2]; await breathe();
+    }
+  } finally { counting = null; }
+  return { failed, of: jobs.length };
 }

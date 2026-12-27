@@ -38,6 +38,16 @@
   <p id="cutHint"></p>
   <footer><button id="cutAll" class="soft">Use all of it</button><button id="cutUse" class="main">Use this part</button></footer>
 </main>
+<main id="pins" class="screen" hidden>
+  <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Pin moments</h2></header>
+  <div class="stage"><video id="pinVideo" playsinline aria-label="Your video"></video></div>
+  <div id="pinRow"><button class="icon" id="pinPlay" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M8 5l12 7-12 7z"/><path d="M8 5v14M16 5v14"/></svg></button><button class="icon" id="pinPrev" aria-label="Back one frame"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><p id="pinClock"></p><button class="icon" id="pinNext" aria-label="Forward one frame"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button><button id="pin" class="main"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.500 7-11.500a7 7 0 0 0-14 0C5 14.500 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg><span id="pinText">Pin</span></button></div>
+  <div id="pinLine" class="rail"><span id="pinFrames" aria-hidden="true"></span><div id="marks" aria-hidden="true"></div><input type="range" id="pinAt" min="0" step="0.033" aria-label="Moment"><i></i></div>
+  <div id="pinned" role="group" aria-label="Pinned moments"></div><p id="pinSaid" role="status"></p>
+  <h3 id="pinMake">What to make</h3><div id="pinKinds" role="group" aria-labelledby="pinMake"></div>
+  <p id="pinHint" aria-live="polite"></p>
+  <footer><button id="pinGo" class="main">Make them</button></footer>
+</main>
 <main id="take" class="screen" hidden>
   <header><button class="icon" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2><button id="title"><span id="takeTitle"></span><svg viewBox="0 0 24 24" role="img" aria-label="Rename"><path d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500"/></svg></button></h2><button class="icon" id="star" aria-label="Favourite" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900-4.300-4.100 5.900-.8z"/></svg></button><button class="icon" id="bin" aria-label="Delete this take"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5M13.500 11v5"/></svg></button></header>
   <div id="unfinished" class="nano" hidden><div><b>Not finished</b><p></p></div><button id="change" class="text">Choose a part</button><button id="finish">Try again</button></div>
@@ -46,7 +56,7 @@
   <div hidden><button class="icon" id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M8 5l12 7-12 7z"/><path d="M8 5v14M16 5v14"/></svg></button><button class="icon" id="prev" aria-label="Back one frame"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button class="icon" id="next" aria-label="Forward one frame"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
   <div id="about"><p id="label" aria-live="polite"></p><p id="by"></p>
   <div id="acts"><div id="keep" hidden><button id="grab" class="soft" aria-label="Photo of this moment">Photo</button></div>
-    <div id="clips" hidden><button id="slowHere" class="text" aria-label="Slow motion of this moment">Slow motion</button><button id="boomHere" class="text" aria-label="Boomerang of this moment">Boomerang</button></div>
+    <div id="clips" hidden><button id="slowHere" class="text" aria-label="Slow motion of this moment">Slow motion</button><button id="boomHere" class="text" aria-label="Boomerang of this moment">Boomerang</button><button id="pinHere" class="text">Pin moments</button></div>
     <button id="others" class="soft" hidden>Other frames</button>
     <button id="again" class="soft" hidden>Make another version</button>
     <div id="making" hidden><p id="makingText" role="status"></p><button id="halt" class="text">Stop</button><span class="bar"><i></i></span></div></div></div>

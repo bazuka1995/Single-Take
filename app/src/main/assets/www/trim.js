@@ -8,7 +8,7 @@ const SHORTEST = 1;
 export const canCut = seconds => seconds >= 2 * SHORTEST;
 /** 0:07.3 */
 export const clock = s => { const n = Math.round(s * 10); return `${Math.floor(n / 600)}:${(n % 600 / 10).toFixed(1).padStart(4, '0')}`; };
-const spoken = s => { const n = Math.round(s * 10), m = Math.floor(n / 600), r = n % 600 / 10; return `${m ? `${m} minute${m === 1 ? '' : 's'} ` : ''}${r} second${r === 1 ? '' : 's'}`; };
+export const spoken = s => { const n = Math.round(s * 10), m = Math.floor(n / 600), r = n % 600 / 10; return `${m ? `${m} minute${m === 1 ? '' : 's'} ` : ''}${r} second${r === 1 ? '' : 's'}`; };
 
 /** What's on the screen: the video's `start` and `long`, and the part from `a` to `b`, all in seconds. `a` and `b` count from the start. */
 let now = null;
@@ -43,14 +43,38 @@ export function closeTrim() {
 }
 /** The same row of frames for another place. */
 export async function reel(src, box, still) { const file = await open(await (await fetch(src)).blob()); if (still()) await strip(file, still, box); }
-/** A few frames along the video, each as soon as it's there. */
-async function strip(file, still, box = $('frames')) {
-  const n = 8, h = 128, w = Math.round(Math.min(256, h * file.width / file.height)), all = Array.from({ length: n }, () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
-  box.replaceChildren(...all); let i = 0;
-  for await (const got of new MB.CanvasSink(file.video, { width: w, height: h, fit: 'cover', poolSize: 1 }).canvasesAtTimestamps(all.map((_, i) => file.start + (i + 0.5) * file.duration / n))) {
+/** A few frames along the video. */
+export async function strip(file, still, box = $('frames')) {
+  const n = 8, all = Array.from({ length: n }, () => document.createElement('canvas')); box.replaceChildren(...all);
+  await pictures(file, still, all, all.map((_, i) => file.start + (i + 0.5) * file.duration / n));
+}
+/** Draws the frame of each of these times on its own small canvas, each as soon as it's there. */
+export async function pictures(file, still, all, times) {
+  const h = 128, w = Math.round(Math.min(256, h * file.width / file.height)); let i = 0; for (const c of all) { c.width = w; c.height = h; }
+  for await (const got of new MB.CanvasSink(file.video, { width: w, height: h, fit: 'cover', poolSize: 1 }).canvasesAtTimestamps(times)) {
     if (!still()) return;
     if (got) all[i].getContext('2d').drawImage(got.canvas, 0, 0); i++;
   }
+}
+/**
+ * Moves a video along with a finger anywhere on `line`, a row of its frames, or with the slider in it, for a keyboard and TalkBack. `go` plays it and `tell` hears each time
+ * what's shown may have changed. Gives `at`, the moment shown, and `look`, which goes to one and stands still there.
+ */
+export function scrubber(v, line, button, go, tell = () => {}) {
+  const slider = line.querySelector('input'), long = () => v.duration || 1;
+  // Seeking again before the last one is done would never show anything.
+  let wanted = null, held = false; const at = () => wanted ?? v.currentTime;
+  const draw = () => { const s = at(); line.style.setProperty('--at', Math.min(1, s / long()) * 100 + '%'); slider.max = long(); slider.value = s; slider.setAttribute('aria-valuetext', `${s.toFixed(1)} seconds`); tell(s); };
+  const look = s => { if (!v.duration) return; v.pause(); wanted = Math.max(0, Math.min(s, long() - 0.03)); if (!v.seeking) v.currentTime = wanted; draw(); };
+  v.addEventListener('seeked', () => { if (wanted !== null && Math.abs(v.currentTime - wanted) > 0.02) { const s = wanted; wanted = null; v.currentTime = s; } else wanted = null; draw(); });
+  const run = () => { if (!line.isConnected) return; draw(); if (!v.paused) requestAnimationFrame(run); };
+  v.onplay = () => { button.classList.add('on'); button.setAttribute('aria-label', 'Pause'); run(); };
+  v.onpause = () => { button.classList.remove('on'); button.setAttribute('aria-label', 'Play'); };
+  button.onclick = () => v.paused ? go(v) : v.pause();
+  const to = e => { const r = line.getBoundingClientRect(); look((e.clientX - r.left) / r.width * long()); };
+  slider.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); slider.oninput = () => look(+slider.value);
+  slider.onpointerdown = e => { if (!e.isPrimary) return; held = true; slider.setPointerCapture(e.pointerId); to(e); }; slider.onpointermove = e => { if (held) to(e); }; slider.onpointerup = slider.onpointercancel = () => { held = false; };
+  v.onloadeddata = draw; draw(); return { at, look };
 }
 function draw() {
   const { a, b, long } = now, s = $('track').style;

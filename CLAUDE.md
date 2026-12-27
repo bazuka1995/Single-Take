@@ -21,6 +21,7 @@ Not tested anywhere, so suspect these first:
 - leaving the camera with the power button, and whether messages really stay silent while filming
 - the redesigned camera and the wide views on a phone. No real two-lens recording with people or pets has been tried yet
 - the picture in the notification, the volume buttons, *+5 s*, the ticks in the hand, two fingers on a 4K photo, and how fast the original's row of frames fills on a phone
+- pinning moments on a phone: scrubbing a 4K video, how long a batch takes, and whether what it learns makes any take better (that's only been tried with made-up numbers)
 - trimming, extra clips and other Highlights versions on a phone, and the app icon's Record shortcut from a real launcher
 - the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
 - the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
@@ -42,6 +43,8 @@ Not tested anywhere, so suspect these first:
 - `detect.js`: finds people, animals and things. `tools/convert_finder.py` made its model.
 - `between.js`: makes the in-between frames of slow motion, on the GPU.
 - `trim.js`: the screen for picking a part of the video. `trim`, `mayMake` and `add` in `app.js` decide when it's shown.
+- `pins.js`: the screen for pinning moments. `makePins` and `pinPlan` in `engine.js` make things of them, `makePinned` and `endPinned` in `app.js` put them in the take.
+- `taste.js`: what's learned from pins, only sums. `traitsOf` and `leanTo` in `engine.js` are its other half.
 - `music.js`: composes the highlight music. `highlights` cuts to its beat. Five songs for each mood: the developer listened to the first of each (song 0, Dec 2026) and is happy with it, so leave those.
 - `makeClip` in `engine.js`, `askExtra` and `makeExtra` in `app.js`: one more clip for a take that's done.
 - `app.js`, `app.css`, `index.html`: the screens. `window.App` is the Android bridge; `window.fromApp` receives its events.
@@ -157,8 +160,17 @@ Not tested anywhere, so suspect these first:
 - **More clips for a finished take** (`extra` in `app.js`): slow motion or a boomerang of a chosen moment, and other versions of the Highlights. One at a time, in
   the same line as takes (`work`), with the same `stop`, `rest` and `working`. `addExtra` waits for `saving` and `keeping`, then reads the take again and writes it without
   waiting in between: anything may have happened to it. `slipIn` adds it to the open take without a redraw.
-- **`moments.json` holds what the Highlights need of the analysis** (up to 25 KB), so another version doesn't look at the video again. Not in `take.json`, which is read for every
+- **`moments.json` holds what the Highlights need of the analysis** (up to 28 KB), so another version doesn't look at the video again. Not in `take.json`, which is read for every
   take each time the home screen is drawn. Older takes have none: they're analysed again, once. The best shots come from the take as it is now.
+- **What's made of pins is one `extra`** (`kind: 'pins'`, with `made` for what's in the take already), so it waits, stops and fails like the others, but each item goes into the take as soon as it's there, and stays if the rest is
+  stopped. The person is only taken to the first one, at the end. Its Highlights have `size: 'pins'` and no other versions, as those would choose other moments. Photos and clips are `kept`, so trying again keeps them.
+- **`pins` in `take.json`** are seconds on the original's own clock, the whole video's, also if the take was made of a part. They and `learnt` go through `mark`, like a name.
+- **A pin's photo is the sharpest frame within 0.06 s** (`VERY_NEAR`), as any further can be another expression; with the frame it falls in that's within 0.1.
+- **`pinPlan` makes each stretch longer the fewer there are**, or one pin would give a film of 2 s. Stretches less than a beat apart become one, which counts as one. A pinned moment is seen through the
+  normal lens, as it was pinned: the wide one is only used before it, also in the first stretch, which is all wide in an ordinary film.
+- **Learning is held back on purpose**: each pin counts against the rest of its own video, or a take full of smiles would teach smiles whatever was pinned. A score changes by at most 15%, half of that after 8 moments, and a frame under 72% of the
+  best (a blur, shut eyes, an empty place) is never lifted: whether a frame is good goes by its own score. Only made pins count, once each (`learnt`). It's in `localStorage.taste`, and nothing in `engine.js` keeps it.
+- **`moments.json` is written for every take now**, also without Highlights, and its `looks` have eight numbers for each frame the AI looked at. Its `action` is the one that was leaned, so another version chooses the same moments.
 - **`playful` music is only for other versions**: `styleFor` never picks it. Its `hop` branch in `compose` leaves the other tunes as they were.
 - **Songs take turns** (`nextSong` in `app.js`, the last one of each mood in `localStorage.songs`), as every film of a mood had the same one. The turn moves on in `used`, only once a film is
   in its take. Without notes the next is 1, as everybody has heard 0. `song` in `take.json` goes beside `tune`; without it, it's 0. Another version gets a song the take lacks, so the same mood
@@ -262,6 +274,7 @@ Needs Python with Playwright, and Chrome (set `CHROME` if it isn't `/usr/bin/goo
     python3 tools/test_trim.py video.mp4 [out]             # the trim screen, with pretend making
     python3 tools/test_part.py video.mp4 out/part          # a real take of only a part: nothing from outside it (needs ffmpeg)
     python3 tools/test_more.py [out]                       # more clips for a finished take, with a pretend engine
+    python3 tools/test_pins.py [out]                       # pinning moments, with a pretend engine; then really makes them of a drawn video that shows its own time
     python3 tools/test_moment.py video.mp4 [out]           # finds the frames of such clips in the video again
     tools/draw_camera.sh out/camera [picture.png]          # draws the camera's screen folded, unfolded and turned, no phone needed
     node tools/test_slow.mjs; node tools/test_pick.mjs; node tools/test_clips.mjs; node tools/test_reverse.mjs  # quick checks of the rules

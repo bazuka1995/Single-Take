@@ -1,5 +1,7 @@
-import { makeTake, makeClip, lengths, readMoments, TUNES, songsOf, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, timings } from './engine.js';
-import { openTrim, closeTrim, canCut, clock, reel } from './trim.js';
+import { makeTake, makeClip, makePins, lengths, readMoments, TUNES, songsOf, stop, pauseMaking, rest, grab, JUDGE_PROMPT, readVerdict, timings } from './engine.js';
+import { openTrim, closeTrim, canCut, clock, reel, scrubber } from './trim.js';
+import { openPins, closePins, pinTime, APART } from './pins.js';
+import { readTaste, learn, tell } from './taste.js';
 const $ = id => document.getElementById(id);
 const App = window.App;
 
@@ -28,7 +30,7 @@ async function write(id, name, blob) {
   const size = 3 << 18; // A multiple of 3, so the pieces join up cleanly.
   for (let i = 0; i < blob.size; i += size) if (!App.write(id, name, await base64(blob.slice(i, i + size)), i > 0)) throw new Error('storage');
 }
-/** The names and stars given since the page opened, by take. Whatever saves or makes a take may hold an older copy of it, so `put` lays these over every one it writes. */
+/** The names, stars and pins given since the page opened, by take. Whatever saves or makes a take may hold an older copy of it, so `put` lays these over every one it writes. */
 const marks = new Map();
 /** The only way to write take.json. False if that failed. */
 const put = t => App.writeMeta(t.id, JSON.stringify({ ...t, ...marks.get(t.id) }));
@@ -36,7 +38,7 @@ const writeMeta = t => { if (!put(t)) throw new Error('storage'); };
 const list = () => JSON.parse(App.list());
 /** Adds a line to the test report. Nothing may depend on it. */
 const note = line => { try { App.note(line()); } catch (e) { console.warn('note', e); } };
-/** Gives a take its `name` or `star`, and touches nothing else in it. False if that couldn't be written down. */
+/** Gives a take its `name`, `star`, `pins` or `learnt`, and touches nothing else in it. False if that couldn't be written down. */
 function mark(id, change) {
   const t = list().find(t => t.id === id), was = marks.get(id); if (!t) return false;
   marks.set(id, { ...was, ...change });
@@ -63,9 +65,10 @@ const play = v => { if (!away) v?.play().catch(() => {}); };
 const quiet = () => document.querySelectorAll('video').forEach(v => v.pause());
 function show(s) {
   if (s !== 'trim') leaveTrim?.(null);
+  if (pinning && s !== 'pins') { pinning = ''; closePins(); }
   if (s !== 'take' && open) { pick(null); open = null; clearPager(); } // Or its video stays in memory, and may start playing.
-  screen = s; ticked = null; quiet(); bubble(false); $('version').close(); if (s === 'take' || s === 'trim') $('opts').close(); // It would hide them.
-  for (const k of ['home', 'work', 'trim', 'take']) $(k).hidden = k !== s;
+  screen = s; ticked = null; quiet(); bubble(false); $('version').close(); if (s !== 'home' && s !== 'work') $('opts').close(); // It would hide them.
+  for (const k of ['home', 'work', 'trim', 'pins', 'take']) $(k).hidden = k !== s;
   if (s === 'home') drawHome();
   if (s === 'work' && $('seen').hidden) play($('source'));
 }
@@ -89,7 +92,7 @@ async function askUnsure() {
     unsure.shift();
   }
 }
-window.goBack = () => { if (!$('phone').hidden) { bubble(false); return true; } for (const d of [$('ask'), $('naming'), $('opts'), $('version')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (ticked) { tick(null); return true; } if (screen === 'home') return false; show('home'); return true; };
+window.goBack = () => { if (!$('phone').hidden) { bubble(false); return true; } for (const d of [$('ask'), $('naming'), $('opts'), $('version')]) if (d.open) { d.close(); return true; } if (picked) { pick(null); return true; } if (ticked) { tick(null); return true; } if (screen === 'home') return false; if (pinning) leavePins(); else show('home'); return true; };
 document.querySelectorAll('[data-back]').forEach(b => b.onclick = window.goBack);
 
 // ---------- Home ----------
@@ -171,7 +174,8 @@ addEventListener('resize', () => bubble(false)); // Folded or turned, the button
 addEventListener('pointerdown', e => { if (!$('phone').hidden && !e.target.closest('#phone')) bubble(false); }, true);
 const KINDS = [['', 'Photos', 'Best shots are always made.'], ['wide', 'Wide-angle views', 'From recordings with both lenses'], ['crop', 'Smart crops', 'Closer in on faces, pets and things'], ['filter', 'Looks', 'Black and white and other styles'], ['collage', 'Collage', 'Several shots in one picture'],
   ['', 'Clips'], ['highlight', 'Highlights', 'The best moments, cut together'], ['music', 'Music on highlights'], ['boomerang', 'Boomerang', 'A short moment, back and forth'], ['reverse', 'Reverse', 'The liveliest few seconds, backwards'], ['slow', 'Slow motion'], ['fast', 'Fast forward', 'All of it, slowing down for the best moment'],
-  ['', 'When little happens'], ['calm', 'Skip highlights', 'And make fewer photos and clips']];
+  ['', 'When little happens'], ['calm', 'Skip highlights', 'And make fewer photos and clips'],
+  ['', 'What you like'], ['learn', 'Learn from what I pin', 'New takes lean a little towards the kind of moments you pin. This stays on your phone.']];
 /** The kinds that are switched off. */
 const off = new Set((() => { try { return JSON.parse(localStorage.off || '[]'); } catch { return []; } })());
 $('kinds').append(...KINDS.flatMap(([k, name, about]) => {
@@ -181,6 +185,12 @@ $('kinds').append(...KINDS.flatMap(([k, name, about]) => {
   i.onchange = () => { i.checked ? off.delete(k) : off.add(k); try { localStorage.off = JSON.stringify([...off]); } catch {} follows(); };
   return l;
 }));
+/** What was learned from the moments the person pinned: see taste.js. */
+let taste = readTaste((() => { try { return localStorage.taste; } catch { return ''; } })());
+$('kinds').append(el('div', 'learned', '<p id="learned"></p><button id="forget" class="soft">Forget</button>'));
+function drawLearned() { $('forget').parentNode.hidden = !taste.n; $('learned').textContent = `Learned from ${taste.n} moment${taste.n === 1 ? '' : 's'}`; }
+drawLearned();
+$('forget').onclick = () => { taste = readTaste(''); try { localStorage.removeItem('taste'); } catch {} drawLearned(); $('k-learn').focus({ preventScroll: true }); toast('Forgotten'); };
 /** The last song used of each mood, so the next film gets another. The first counts as used: up to v0.1.53 it was the only one. */
 const sung = (() => { try { return { ...JSON.parse(localStorage.songs) }; } catch { return {}; } })();
 /** The next song of a mood, passing over those in `have`, or if that's all of them, those in `same`. */
@@ -307,7 +317,7 @@ async function add({ one, ...t }) {
       if (screen === 'trim') show('home'); else if (screen === 'home') drawHome(); return;
     }
   }
-  handed.delete(t.id); queue.push(t); if (job || extra?.on) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'trim') show('home'); if (screen === 'home') drawHome(); } else work(!ticked && !picked && !answer && !leaveTrim && !$('naming').open); // Not under someone's fingers while they're choosing, answering or typing.
+  handed.delete(t.id); queue.push(t); if (job || extra?.on) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'trim') show('home'); if (screen === 'home') drawHome(); } else work(!ticked && !picked && !answer && !leaveTrim && !pinning && !$('naming').open); // Not under someone's fingers while they're choosing, answering or typing.
 }
 const FULL = 'Your phone is out of space. Try “Free up space” in the settings.';
 const CLOSED = 'The app was closed before this take was done.', UNMADE = 'You haven’t made this one yet.';
@@ -398,9 +408,9 @@ async function work(front) {
     // Nano may still be starting up, or may have arrived since. Don't wait long for it.
     if (nano !== 'ready') await Promise.race([checkNano(), new Promise(r => setTimeout(r, 3000))]);
     if (nano === 'ready') App.nanoWarm();
-    let nanoSays = ''; ready = Date.now() - began;
+    let nanoSays = ''; ready = Date.now() - began; const likes = taste.n && !off.has('learn') ? taste : null;
     const r = await makeTake(blob, {
-      progress, light: !!t.light, skip: [...off], music: !off.has('music'), song: nextSong, evenCalm: off.has('calm'), taken: t.taken, part: t.part,
+      progress, light: !!t.light, skip: [...off], music: !off.has('music'), song: nextSong, evenCalm: off.has('calm'), taken: t.taken, part: t.part, taste: likes,
       wide: t.wide && { shift: t.wide.shift, get: async () => (await fetch(url(id, t.wide.name))).blob() },
       judge: nano === 'ready' ? async photos => { const r = await askNano(photos); nanoSays = r.says; return r.v; } : null,
       emit: async it => {
@@ -411,10 +421,10 @@ async function work(front) {
       },
     });
     if (job.items.length < 2 + chosen.length) throw new Error('nothing');
-    // For other versions of the highlights. Without it they still work, only slower.
-    if (job.items.some(i => i.kind === 'highlight')) await write(id, MOMENTS, new Blob([r.moments])).catch(e => console.warn('moments', e));
+    // For other versions of the highlights, and for pins. Without it they still work, only slower or without knowing where someone is.
+    await write(id, MOMENTS, new Blob([r.moments])).catch(e => console.warn('moments', e));
     Object.assign(job, { title: r.title, nano: r.judged, nanoSays, later: nanoSays === LATER, calm: r.calm, hdr: r.hdr, done: true }); writeMeta(job);
-    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s${t.part ? ` of ${t.seconds}` : ''}, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.tune ? `${i.kind} (${i.tune} ${i.song})` : i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}`);
+    note(() => `take made in ${Math.round((Date.now() - began) / 1000)} s from ${r.duration.toFixed(1)} s${t.part ? ` of ${t.seconds}` : ''}, ${r.width}x${r.height}, ${Math.round(r.fps)} fps${r.hdr ? ', HDR' : ''}${t.light ? ', lighter' : ''}: ${job.items.map(i => i.tune ? `${i.kind} (${i.tune} ${i.song})` : i.kind).join(' ')}; failed: ${r.failed.join('; ') || 'none'}; Nano ${r.judged ? 'chose' : nanoSays || nano}; ${r.quiet}${likes ? `; leaned on ${likes.n} pinned moments` : ''}`);
     // On a line of its own, as the report cuts long ones short.
     note(() => `seconds: getting ready ${(ready / 1000).toFixed(1)}, ${timings()}`);
     const done = job; job = null;
@@ -554,21 +564,9 @@ async function fill(p, t, it) {
 }
 /** The original's row of frames, with the play button and the steps beside it: its own, as the browser's lies over the picture. */
 function bar(v, still) {
-  const box = el('div', 'scrub', '<div class="reel"><span aria-hidden="true"></span><input type="range" min="0" step="0.033" aria-label="Moment"><i></i></div>'), line = box.firstChild, at = line.children[1], long = () => v.duration || 1;
+  const box = el('div', 'scrub', '<div class="reel"><span aria-hidden="true"></span><input type="range" min="0" step="0.033" aria-label="Moment"><i></i></div>'), line = box.firstChild;
   line.firstChild.style.backgroundImage = `url(${still})`; box.prepend($$.play); box.append($$.prev, $$.next);
-  // Seeking again before the last one is done would never show anything.
-  let wanted = null, held = false;
-  const draw = () => { const s = wanted ?? v.currentTime; line.style.setProperty('--at', Math.min(1, s / long()) * 100 + '%'); at.max = long(); at.value = s; at.setAttribute('aria-valuetext', `${s.toFixed(1)} seconds`); };
-  const look = s => { if (!v.duration) return; v.pause(); wanted = Math.max(0, Math.min(s, long() - 0.03)); if (!v.seeking) v.currentTime = wanted; draw(); };
-  v.addEventListener('seeked', () => { if (wanted !== null && Math.abs(v.currentTime - wanted) > 0.02) { const s = wanted; wanted = null; v.currentTime = s; } else wanted = null; draw(); });
-  const run = () => { if (!box.isConnected) return; draw(); if (!v.paused) requestAnimationFrame(run); };
-  v.onplay = () => { $$.play.classList.add('on'); $$.play.setAttribute('aria-label', 'Pause'); run(); };
-  v.onpause = () => { $$.play.classList.remove('on'); $$.play.setAttribute('aria-label', 'Play'); };
-  $$.play.onclick = () => v.paused ? play(v) : v.pause(); v.onclick = () => picked || $$.play.onclick();
-  const to = e => { const r = line.getBoundingClientRect(); look((e.clientX - r.left) / r.width * long()); };
-  at.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); at.oninput = () => look(+at.value);
-  at.onpointerdown = e => { if (!e.isPrimary) return; held = true; at.setPointerCapture(e.pointerId); to(e); }; at.onpointermove = e => { if (held) to(e); }; at.onpointerup = at.onpointercancel = () => { held = false; };
-  v.onloadeddata = draw; draw(); return box;
+  scrubber(v, line, $$.play, play); v.onclick = () => picked || $$.play.onclick(); return box;
 }
 const $$ = { play: $('play'), prev: $('prev'), next: $('next') };
 /** Its frames, once it's on the screen. Not while something is being made, which needs the video hardware too: then its small picture stays. */
@@ -699,7 +697,7 @@ function takeOut(t, items, wide) {
 // ---------- Freeing up space ----------
 let freeing = false;
 /** Whether nothing else is using this take, or holds a copy of its list that it may write back. */
-const idle = t => t.done !== false && t.id !== job?.id && !queue.some(q => q.id === t.id) && !saving.has(t.id) && keeping !== t.id && extra?.id !== t.id && open?.t.id !== t.id;
+const idle = t => t.done !== false && t.id !== job?.id && !queue.some(q => q.id === t.id) && !saving.has(t.id) && keeping !== t.id && extra?.id !== t.id && pinning !== t.id && open?.t.id !== t.id;
 const originalOf = t => t.items.find(i => i.kind === 'original');
 /** What can go from a take, given the sizes of the videos that are in the gallery right now. The original only goes with its wide-angle video, which nothing could show or delete after it. */
 function spare(t, sizes) {
@@ -781,7 +779,8 @@ $('grab').onclick = async () => {
 const MOMENTS = 'moments.json';
 /**
  * The clip being made for a take that's done, or waiting its turn: `{ id, after, kind, title, doing }` and what `makeClip` needs. `after` is the name of the
- * item it was asked from. Only one at a time, never beside a take being made. `on` once it has started.
+ * item it was asked from. Only one at a time, never beside a take being made. `on` once it has started. All that's made of pinned moments counts as one, of the
+ * kind 'pins': `{ pins, kinds }` as in `makePins`, and `made` has the items that are in the take already.
  */
 let extra = null;
 const read = async (id, name) => { const r = await fetch(url(id, name)); if (!r.ok) throw new Error('missing'); return r; };
@@ -789,7 +788,7 @@ const read = async (id, name) => { const r = await fetch(url(id, name)); if (!r.
 function offer() {
   if (!open) return;
   const { t, i } = open, it = t.items[i], mine = extra?.id === t.id, can = t.done !== false && !mine && !!originalOf(t);
-  $('clips').hidden = !can || it?.kind !== 'original'; $('again').hidden = !can || it?.kind !== 'highlight'; $('others').hidden = mine || it?.at == null || !originalOf(t);
+  $('clips').hidden = !can || it?.kind !== 'original'; $('again').hidden = !can || it?.kind !== 'highlight' || it.size === 'pins'; $('others').hidden = mine || it?.at == null || !originalOf(t);
   $('making').hidden = !mine; if (!mine) return;
   $('makingText').textContent = extra.stopped ? 'Stopping' : extra.on ? extra.doing : `${extra.doing}, after the take being made`; $('halt').disabled = !!extra.stopped;
   $('making').querySelector('.bar').hidden = !extra.on;
@@ -798,7 +797,7 @@ function askExtra(x) {
   if (extra) return toast('Another clip is being made. Try again when it’s done.');
   extra = x; offer(); work(false);
 }
-/** Forgets the clip being made for this take. What there is of it is thrown away. */
+/** Forgets the clip being made for this take. What there is of it is thrown away, but not what's in the take already. */
 function dropExtra(id) {
   if (extra?.id !== id) return;
   if (extra.on) { extra.stopped = true; stop(); } else { extra = null; if (!job && !queue.length) App.working(''); }
@@ -820,18 +819,24 @@ async function makeExtra() {
     const t = list().find(t => t.id === x.id), original = t && originalOf(t);
     if (!original) throw new Error(t ? 'The original video isn’t in the app any more.' : 'stopped');
     const blob = await (await read(t.id, original.name)).blob(), version = x.kind === 'highlight', shots = [];
-    // The best shots as they are now, so without any that were deleted.
-    if (version) for (const i of bests(t)) await read(t.id, i.name).then(r => r.blob()).then(b => shots.push(b), e => console.warn('shot', e));
-    // One the take doesn't have yet, or else not at this length.
-    if (version && x.tune) x.song = nextSong(x.tune, songsIn(t, x.tune), songsIn(t, x.tune, x.size));
-    const r = await makeClip(blob, {
-      ...x, shots, part: version ? t.part : null, light: !!t.light, taken: t.taken, moments: version ? await momentsOf(t.id) : null,
-      remember: text => write(t.id, MOMENTS, new Blob([text])).catch(e => console.warn('moments', e)),
-      wide: version && t.wide && !off.has('wide') && { shift: t.wide.shift, get: async () => (await read(t.id, t.wide.name)).blob() },
+    // What a version and pinned moments both need.
+    const both = {
+      light: !!t.light, taken: t.taken, wide: (version || x.made) && t.wide && !off.has('wide') && { shift: t.wide.shift, get: async () => (await read(t.id, t.wide.name)).blob() },
       progress: (p, text = x.doing) => { progress(p, text); if (extra === x && !x.stopped) $('makingText').textContent = text; },
-    });
-    const item = await addExtra(x, r); done = { ...r, item };
-    note(() => `extra ${x.kind}${version ? ` ${x.tune ? `${x.tune} ${x.song}` : 'no music'} ${r.size}` : ''} made in ${Math.round((Date.now() - began) / 1000)} s: ${timings()}`);
+    };
+    if (x.made) done = await makePinned(x, t, blob, both);
+    else {
+      // The best shots as they are now, so without any that were deleted.
+      if (version) for (const i of bests(t)) await read(t.id, i.name).then(r => r.blob()).then(b => shots.push(b), e => console.warn('shot', e));
+      // One the take doesn't have yet, or else not at this length.
+      if (version && x.tune) x.song = nextSong(x.tune, songsIn(t, x.tune), songsIn(t, x.tune, x.size));
+      const r = await makeClip(blob, {
+        ...x, ...both, shots, part: version ? t.part : null, moments: version ? await momentsOf(t.id) : null,
+        remember: text => write(t.id, MOMENTS, new Blob([text])).catch(e => console.warn('moments', e)),
+      });
+      const item = await addExtra(x, r); done = { ...r, item };
+      note(() => `extra ${x.kind}${version ? ` ${x.tune ? `${x.tune} ${x.song}` : 'no music'} ${r.size}` : ''} made in ${Math.round((Date.now() - began) / 1000)} s: ${timings()}`);
+    }
   } catch (e) {
     const m = e?.message || '';
     if (m !== 'stopped' && !x.stopped) {
@@ -839,40 +844,90 @@ async function makeExtra() {
       why = m === 'storage' ? FULL : /^[A-Z].*\.$/.test(m) ? m : 'That clip couldn’t be made.';
     }
   }
+  if (x.made?.length) endPinned(x);
   extra = null;
-  if (why || done) { const text = why || `Your ${x.name} ${x.kind === 'highlight' ? 'are' : 'is'} ready`; App.ended(x.id, text, done?.item.thumb || ''); toast(done?.note ? `${text}. ${done.note}.` : text); }
+  if (why || done) { const text = why || done.text || `Your ${x.name} ${x.kind === 'highlight' ? 'are' : 'is'} ready`; App.ended(x.id, text, done?.item.thumb || ''); toast(done?.note ? `${text}. ${done.note}.` : text); }
   if (!queue.length) App.working(''); // Last, as the page may be put away once there's nothing left to do.
   showNow(); offer(); if (screen === 'home') drawHome();
   work(screen === 'work'); askLater();
 }
-/** Puts a finished clip in its take, which may have been changed, or deleted, since it was asked for. */
+/** Puts a finished clip, or something made of a pinned moment, in its take, which may have been changed, or deleted, since it was asked for. */
 async function addExtra(x, r) {
-  const base = `${x.kind === 'highlight' ? 'version' : 'keep'}-${Date.now()}`, version = x.kind === 'highlight';
-  const item = { name: base + '.mp4', thumb: base + '-t.jpg', kind: version ? 'highlight' : 'kept', title: version ? versionTitle(x.tune, r.size) : x.title, type: 'video', ...(version && { tune: x.tune, song: x.song, size: r.size }) };
+  const base = x.made ? `pin-${Date.now()}-${x.made.length}` : `${x.kind === 'highlight' ? 'version' : 'keep'}-${Date.now()}`, version = x.kind === 'highlight', film = r.kind === 'highlight';
+  const item = x.made ? { name: base + (r.type === 'photo' ? '.jpg' : '.mp4'), thumb: base + '-t.jpg', kind: film ? 'highlight' : 'kept', title: r.title, type: r.type, at: r.at, ...(film && { tune: r.tune, song: r.song, size: 'pins' }) } : { name: base + '.mp4', thumb: base + '-t.jpg', kind: version ? 'highlight' : 'kept', title: version ? versionTitle(x.tune, r.size) : x.title, type: 'video', ...(version && { tune: x.tune, song: x.song, size: r.size }) };
   try {
     await write(x.id, item.name, r.blob); await write(x.id, item.thumb, r.thumb);
     // These hold a copy of the take's list and write it back when they're done.
     while (saving.has(x.id) || keeping === x.id) await new Promise(r => setTimeout(r, 200));
     // From here on nothing waits, so nothing can come in between.
     const t = list().find(t => t.id === x.id); if (!t || x.stopped) throw new Error('stopped');
-    const place = items => { const n = items.findIndex(i => i.name === x.after), o = items.findIndex(i => i.kind === 'original'); return n >= 0 ? version ? n + 1 : n : o >= 0 ? o : items.length; };
-    // A second one with this mood has the same name as the first.
-    if (version) { const { title } = item, taken = k => t.items.some(i => i.title === (k > 1 ? `${title} ${k}` : title)); let k = 1; while (taken(k)) k++; if (k > 1) item.title += ` ${k}`; }
+    const place = items => {
+      const n = items.findIndex(i => i.name === x.after), o = items.findIndex(i => i.kind === 'original'), rest = n >= 0 ? version ? n + 1 : n : o >= 0 ? o : items.length;
+      // A film of pins goes after the highlights that are there, or else before the other clips.
+      const h = items.findLastIndex(i => i.kind === 'highlight'), c = items.findIndex(i => ['Clips', 'Kept'].includes(groupOf(i))); return !film ? rest : h >= 0 ? h + 1 : c >= 0 ? c : rest;
+    };
+    // A second one with this mood has the same name as the first, and so have those of several pins.
+    if (version || x.made) { const { title } = item, taken = k => t.items.some(i => i.title === (k > 1 ? `${title} ${k}` : title)); let k = 1; while (taken(k)) k++; if (k > 1) item.title += ` ${k}`; }
     t.items.splice(place(t.items), 0, item); writeMeta(t); if (version) used(x.tune, x.song);
-    if (open?.t.id === x.id) slipIn(item, place(open.t.items), x.after); else fresh = item.name;
+    // Of several, only the first is shown, once they're all there.
+    if (open?.t.id === x.id) slipIn(item, place(open.t.items), !x.made && x.after); else if (!x.made?.length) fresh = item.name;
     return item;
   } catch (e) { App.removeFiles(x.id, item.name + ',' + item.thumb); throw e; }
 }
 /** Adds an item to the take on screen without disturbing what's being watched or ticked. Goes to it if the person is still where they asked for it. */
 function slipIn(item, at, after) {
-  const { t } = open, here = t.items[open.i], v = playing(), film = $('film'), pager = $('pager'), page = el('div', 'page'), c = filmCell(t, item);
+  const { t } = open, film = $('film'), pager = $('pager'), page = el('div', 'page'), c = filmCell(t, item);
   t.items.splice(at, 0, item); film.insertBefore(c, film.children[at] || null); pager.insertBefore(page, pager.children[at] || null);
   if (picked) c.setAttribute('aria-pressed', false);
   if (at <= open.i) open.i++;
   pager.scrollLeft = open.i * pager.clientWidth;
   if (Math.abs(at - open.i) <= 1) fill(page, t, item);
-  drawGroups(); drawSaved();
-  if (here?.name === after && !picked && !answer && (here.kind !== 'original' || !v || v.paused)) goTo(at);
+  drawGroups(); drawSaved(); goNew(item, after);
+}
+/** Goes to a new item if the person is still at the one it was asked from, and isn't busy there. */
+function goNew(item, after) {
+  const { t } = open, here = t.items[open.i], v = playing();
+  if (here?.name === after && !picked && !answer && (here.kind !== 'original' || !v || v.paused)) goTo(t.items.indexOf(item));
+}
+
+// ---------- Pinned moments ----------
+/** The id of the take whose moments are being pinned, or ''. */
+let pinning = '';
+$('pinHere').onclick = async () => {
+  const { t } = open, { name, thumb } = originalOf(t), { id } = t, time = playing()?.currentTime || 0;
+  show('pins'); pinning = id;
+  const shown = await openPins(url(id, name), {
+    pins: Array.isArray(t.pins) ? t.pins.filter(Number.isFinite) : [], time, still: thumb && url(id, thumb), busy: !!job || !!extra?.on, say: toast,
+    keep: pins => mark(id, { pins: pins.length ? pins : undefined }), make: (pins, kinds) => makeOf(id, pins, kinds),
+  });
+  if (!shown && pinning === id) { leavePins(); toast('This video can’t be shown for pinning'); }
+};
+/** Back to the original, standing where the person was. False if the take has gone. */
+function leavePins() {
+  const t = list().find(t => t.id === pinning), at = t ? t.items.findIndex(i => i.kind === 'original') : -1, time = pinTime();
+  if (at < 0) { show('home'); return false; }
+  openTake(t, at); if (time != null) open.at = { time, stood: true }; return true;
+}
+function makeOf(id, pins, kinds) {
+  if (extra) return toast('Something else is being made. Try again when it’s done.');
+  if (leavePins()) askExtra({ id, after: originalOf(open.t).name, kind: 'pins', name: 'moments', doing: 'Making your moments', pins, kinds, made: [] });
+}
+/** Makes what was asked for of the pins. Each item is in the take as soon as it's there. */
+async function makePinned(x, t, blob, both) {
+  const moments = x.moments = await momentsOf(t.id), began = Date.now(), had = t.items.find(i => i.kind === 'highlight' && i.tune)?.tune;
+  const tune = off.has('music') || !x.kinds.includes('highlight') ? '' : moments?.style || had || 'bright', song = tune ? nextSong(tune, songsIn(t, tune), songsIn(t, tune, 'pins')) : 0;
+  const { failed } = await makePins(blob, { ...both, pins: x.pins, kinds: x.kinds, moments, tune, song, emit: async r => { x.made.push(await addExtra(x, r)); if (r.kind === 'highlight') used(r.tune, r.song); } });
+  note(() => `pins: ${x.pins.length} moments, ${x.kinds.join(' ')}${tune ? ` (${tune} ${song})` : ''}, ${x.made.length} items made in ${Math.round((Date.now() - began) / 1000)} s; failed: ${failed.join('; ') || 'none'}; ${timings()}`);
+  if (!x.made.length) throw new Error('Your moments couldn’t be made.');
+  return { item: x.made[0], text: 'Your moments are ready' + (failed.length ? '. Some couldn’t be made on this phone.' : '') };
+}
+/** Once something was made of the pins, also if it was stopped halfway: goes there, and learns what the person likes. Each moment of a take counts only once. */
+function endPinned(x) {
+  if (open?.t.id === x.id) { const first = open.t.items.find(i => i.name === x.made[0].name); if (first) goNew(first, x.after); }
+  if (off.has('learn') || !x.moments) return;
+  const had = list().find(t => t.id === x.id)?.learnt || [], fresh = x.pins.filter(p => had.every(q => Math.abs(q - p) >= APART)), next = learn(taste, x.moments.looks, fresh);
+  if (next === taste || !mark(x.id, { learnt: [...had, ...fresh] })) return;
+  taste = next; try { localStorage.taste = JSON.stringify(taste); } catch {} drawLearned(); note(() => `learned ${tell(taste)}`);
 }
 
 // ---------- Another version of the highlights ----------

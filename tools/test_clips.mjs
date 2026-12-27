@@ -1,9 +1,10 @@
-// Checks where a clip of a chosen moment begins and ends, and how other versions of the highlights are cut, on made-up times: node tools/test_clips.mjs
+// Checks where a clip of a chosen moment begins and ends, and how other versions of the highlights and those of pinned moments are cut, on made-up times: node tools/test_clips.mjs
 import { readFileSync } from 'node:fs';
 const www = new URL('../app/src/main/assets/www/', import.meta.url), src = readFileSync(new URL('engine.js', www), 'utf8'), { beatOf, styleFor, TUNES } = await import(new URL('music.js', www));
 const fn = name => { const m = new RegExp(`(?:export )?(function ${name}\\([\\s\\S]*?\\n})`).exec(src); if (!m) throw new Error('engine.js changed: ' + name); return m[1]; };
 const line = start => { const a = src.indexOf(start); if (a < 0) throw new Error('engine.js changed: ' + start); return src.slice(a, src.indexOf('\n', a)); };
-const E = new Function('beatOf', 'styleFor', ['stretchAt', 'busiest', 'cutPlan', 'lengths', 'noteMoments', 'readMoments', 'subjectOf'].map(fn).join('\n') + '\n' + [line('const clamp ='), line('const SIZES ='), line('const styleOf ='), line('const PETS ='), line('const LIVELY =')].join('\n') + ';return { stretchAt, busiest, cutPlan, lengths, noteMoments, readMoments, subjectOf }')(beatOf, styleFor);
+const { TRAITS } = await import(new URL('taste.js', www));
+const E = new Function('beatOf', 'styleFor', 'TRAITS', ['stretchAt', 'busiest', 'cutPlan', 'pinPlan', 'traitsOf', 'lengths', 'noteMoments', 'readMoments', 'subjectOf'].map(fn).join('\n') + '\n' + [line('const clamp ='), line('const SIZES ='), line('const styleOf ='), line('const PETS ='), line('const LIVELY ='), line('const isPet ='), line('const isAlive ='), line('const MOVED ='), line('const isMoving =')].join('\n') + ';return { stretchAt, busiest, cutPlan, pinPlan, lengths, noteMoments, readMoments, subjectOf }')(beatOf, styleFor, TRAITS);
 let bad = 0, n = 0; const is = (what, ok, more = '') => { n++; if (!ok) { bad++; console.log('FAIL', what, more); } };
 
 for (const start of [0, 0.4]) for (const long of [0.8, 1, 1.9, 5, 60]) for (const len of [1.2, 2]) for (let k = 0; k <= 20; k++) {
@@ -69,6 +70,27 @@ for (const tune of Object.keys(TUNES)) {
   const dark = Array.from({ length: 60 }, (_, i) => ({ t: (i + 0.5) / 6, action: i < 12 ? 0.05 : 0.6, move: { amount: 0.03, x: 0.3, y: 0.6 }, faces: [], objects: [] }));
   const { parts } = E.cutPlan(dark, 10, 10, beatOf(tune), Array(3).fill(shot)); is(`${tune}: doesn't open on black`, parts.length > 1 && parts.every(p => p.shot || p.a > 1.5), JSON.stringify(parts.map(p => p.a)));
 }
+// Pinned moments: every one is in the film, all of it in whole beats, in order and nothing twice. `min` is the shortest video that films are made of.
+const min = Number(/const FILM = ([\d.]+)/.exec(src)[1]); let joined = 0, alone = 0;
+for (const tune of Object.keys(TUNES)) for (const start of [0, 0.4]) for (const long of [min, 6, 9, 15, 30, 60, 180]) for (let count = 1; count <= 8; count++) for (let k = 0; k < 6; k++) {
+  // Anywhere, at both ends, or as close together as they can be.
+  const end = start + long, beat = beatOf(tune), pins = Array.from({ length: count }, (_, i) => k === 0 ? start + 0.3 * i : k === 1 ? end - 0.3 * i : k === 2 && count > 1 ? start + long * i / (count - 1) : start + long * random()), shots = pins.map((t, i) => k === 5 && i % 2 ? null : { of: t });
+  const { parts, total } = E.pinPlan(pins, start, end, beat, shots), clips = parts.filter(p => !p.shot), photos = parts.filter(p => p.shot), name = `pins ${tune}, ${start}-${end}: ${pins.map(t => t.toFixed(2))}`, whole = (p, i) => i === parts.length - 1 || Math.abs((p.b - p.a) / beat - Math.round((p.b - p.a) / beat)) < 0.01;
+  is(name + ': each pin once', clips.flatMap(c => c.pins).sort((a, b) => a - b).join() === [...pins].sort((a, b) => a - b).join()); is(name + ': and really in its stretch', clips.every(c => c.pins.every(t => t >= c.a - 1e-9 && t <= c.b + 1e-9)), JSON.stringify(clips));
+  is(name + ': all in the video', clips.every(c => c.a >= start - 1e-9 && c.b <= end + 1e-9 && c.b - c.a > 0.6)); is(name + ': in order, nothing twice', clips.every((c, i) => !i || c.a >= clips[i - 1].b + beat - 1e-5));
+  is(name + ': cut on the beat', parts.every((p, i) => whole(p, i) && Math.abs(p.at / beat - Math.round(p.at / beat)) * beat < 0.02), parts.map(p => (p.at / beat).toFixed(2)).join(' ')); is(name + ': whole frames', parts.every(p => Number.isInteger(p.n) && p.n > 0) && Math.abs(total * 30 - parts.reduce((n, p) => n + p.n, 0)) < 1e-6);
+  is(name + ': photos only of what was just seen, at most four, never two in a row', photos.length <= 4 && photos.every(p => { const q = parts[parts.indexOf(p) - 1]; return q && !q.shot && q.pins.includes(p.shot.of); }));
+  is(name + ': not too short, nor too long', total >= Math.min(3, long) && total < Math.min(long, 25) + 8 * beat + 0.1, total.toFixed(1)); joined += clips.length < count; alone += clips.length === count;
+}
+is('some were joined, some weren\'t', joined > 100 && alone > 100); is('one pin gets a longer stretch than each of eight', E.pinPlan([10], 0, 20, 0.5, []).len > 1.5 * E.pinPlan([1, 3, 5, 7, 9, 11, 13, 15], 0, 20, 0.5, []).len);
+// What the notes say of each moment, for learning. The AI didn't look at every frame.
+{
+  const face = { x: 0.4, y: 0.3, w: 0.2, h: 0.3, smile: 0.876, facing: 0.5 }, cat = { label: 'cat', score: 0.8, x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, frames = Array.from({ length: 400 }, (_, i) => ({ t: (i + 0.5) / 6, action: 0.123456, move: { amount: 0.03 }, own: i === 10 ? 0.02 : 0, faces: i === 5 ? [face] : [], objects: i === 10 ? [cat] : [], seen: i % 5 === 0 }));
+  const text = E.noteMoments({ frames }, { start: 0, end: 66.7 }), m = E.readMoments(text); is('looks: only where the AI looked, and small enough', m.looks.length === 80 && text.length < 26000, `${m.looks.length} ${text.length}`);
+  is('looks: someone smiling', JSON.stringify(m.looks[1]) === '[0.92,[0.88,0.5,1,1,0,0.24,0.25,0]]', JSON.stringify(m.looks[1])); is('looks: a cat that moves', JSON.stringify(m.looks[2]) === '[1.75,[0,0,0,0,1,0.5,0,0.45]]', JSON.stringify(m.looks[2]));
+  for (const looks of ['7', '{}', '[[1,2]]', '[[0,0,0,0,0,0,0,0,"x"]]', '[null]']) { const got = E.readMoments(text.replace(/"looks":\[\[.*?\]\]/, `"looks":${looks}`)); is('looks that make no sense are left out: ' + looks, got?.looks.length === 0 && got.frames.length === 400); }
+}
+is('notes from before there were pins still work', E.readMoments('{"v":1,"frames":[[0.5,0.2,0],[1,0.2,0]],"start":0,"end":2,"style":"calm"}')?.looks.length === 0);
 { const old = E.readMoments('{"v":1,"frames":[[-1,0.9,0],[-0.5,0.9,0],[0.5,0.2,0],[1,0.2,0]],"start":-1.5,"end":2,"style":"calm"}'); is('old notes lose what was cut off', old.start === 0 && old.frames.length === 2 && old.frames[0].t === 0.5); }
 for (const text of ['', '{', '{}', 'null', '{"v":2,"frames":[[0,0,0]],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[],"start":0,"end":9,"style":"calm"}', '{"v":1,"frames":[[0,0,0]],"start":0,"end":9,"style":"waltz"}']) is('unusable notes give nothing: ' + text, E.readMoments(text) === null);
 is('no two tunes have the same beat', new Set(Object.keys(TUNES).map(beatOf)).size === Object.keys(TUNES).length); is('a take itself only gets the three it always had', [0, 0.03, 0.1].map(styleFor).join() === 'calm,bright,lively');
