@@ -15,6 +15,7 @@ window.fromApp = (event, d) => {
   if (event === 'video') { if (opening) opening--; handed.add(d.id); add(d); }
   if (event === 'unsure' && !unsure.includes(d.file)) { unsure.push(d.file); askUnsure(); } // A new screen offers them again to a page that may still be asking.
   if (event === 'crashed') crashed(d.id);
+  if (event === 'halt') { if (extra?.on) dropExtra(extra.id); else if (job) stopTake(); } // Stop in the notification.
   if (event === 'nanoProgress') showNano(d);
   if (event === 'open') { const t = list().find(t => t.id === d.id); if (t && open?.t.id !== t.id && t.id !== job?.id && !queue.some(q => q.id === t.id)) openTake(t); }
   if (event === 'filming') pauseMaking(d.on);
@@ -310,7 +311,7 @@ async function add({ one, ...t }) {
   handed.delete(t.id); queue.push(t); if (job || extra?.on) { if (!$('toast').classList.contains('on')) toast('Next in line, after this one'); if (screen === 'trim') show('home'); if (screen === 'home') drawHome(); } else work(!ticked && !picked && !answer && !leaveTrim && !$('naming').open); // Not under someone's fingers while they're choosing, answering or typing.
 }
 const FULL = 'Your phone is out of space. Try “Free up space” in the settings.';
-const CLOSED = 'The app was closed before this take was done.', UNMADE = 'You haven’t made this one yet.';
+const CLOSED = 'It was stopped, or the app was closed, before this take was done.', UNMADE = 'You haven’t made this one yet.';
 function crashed(id) {
   const t = id && list().find(t => t.id === id);
   if (!t) return;
@@ -447,8 +448,9 @@ function peek(c, src) {
 $('stop').onclick = async () => {
   // The take may end before the question is answered, and whatever is being made by then isn't what was asked about.
   const j = job;
-  if (await confirm('Stop making this take? What’s finished so far is kept.', 'Carry on', 'Stop') && j && job === j) { $('stop').disabled = true; $('step').textContent = 'Stopping'; stop(); }
+  if (await confirm('Stop making this take? What’s finished so far is kept.', 'Carry on', 'Stop') && j && job === j) { stopTake(); App.stopping(); }
 };
+function stopTake() { $('stop').disabled = true; progress(null, 'Stopping'); stop(); }
 
 // ---------- Looking at a take ----------
 /** Under the top pick: who chose it. */
@@ -801,7 +803,7 @@ function askExtra(x) {
 /** Forgets the clip being made for this take. What there is of it is thrown away. */
 function dropExtra(id) {
   if (extra?.id !== id) return;
-  if (extra.on) { extra.stopped = true; stop(); } else { extra = null; if (!job && !queue.length) App.working(''); }
+  if (extra.on) { extra.stopped = true; stop(); App.stopping(); } else { extra = null; if (!job && !queue.length) App.working(''); }
   offer();
 }
 $('halt').onclick = () => dropExtra(extra?.id);
@@ -929,6 +931,9 @@ $('share').onclick = () => App.share(open.t.id, (picked || [open.t.items[open.i]
 /** Editing apps want the copy in the gallery, so one without it is saved first. */
 $('edit').onclick = async () => {
   const { t } = open, it = (picked || [t.items[open.i]])[0]; if (saving.has(t.id)) return toast('Still saving to your gallery');
+  // The app didn't keep a copy of a video that came from the gallery, so that would be a second one, and a big one.
+  if (it.kind === 'original' && !t.camera && !(await ask('inGallery', t.id, it.name))[it.name] && !await confirm('This video is in your gallery already. Editing it from here saves another copy there first.', 'Cancel', 'Save and edit')) return;
+  if (open?.t.id !== t.id || saving.has(t.id)) return;
   quiet(); saving.add(t.id); const slow = setTimeout(toast, 1500, 'Saving it to your gallery first'), how = await ask('edit', t.id, it.name, String(t.taken || t.created)); clearTimeout(slow); saving.delete(t.id);
   if (!how) return toast('That couldn’t be saved to your gallery, and only what’s there can be edited. Your phone may be low on space.');
   if (how === 'saved') { noteSaved(t.id, [it.name]); toast('Saved to your gallery first, so it can be edited'); }

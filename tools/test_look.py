@@ -5,7 +5,7 @@ W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/asset
 if S: os.makedirs(S,exist_ok=True)
 MOCK="""window.F={};window.L=[];const say=(c,v)=>setTimeout(()=>fromApp('reply',{call:c,value:v}));
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.values(F)),ready(){window._ready=1},remove(id){delete F[id]},removeFiles(){},buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,nanoStatus(c){say(c,'none')},nanoWarm(){},pick(){},
-working(){},progress(){},note(){},ended(){},gone(c){say(c,[])},save(c,i,n){say(c,n)},write:()=>true,writeMeta(id,j){F[id]=JSON.parse(j);return true}};
+stopping(){},working(){},progress(){},note(){},ended(){},gone(c){say(c,[])},save(c,i,n){say(c,n)},write:()=>true,writeMeta(id,j){F[id]=JSON.parse(j);return true}};
 window.take=(id,wide=false,rest={})=>{const file=(n,kind,title,more)=>({name:(wide?'wide-':'')+n,thumb:(wide?'wide-':'')+n+'-t.jpg',kind,title,type:n.endsWith('jpg')?'photo':'video',...more});
 F[id]={id,created:+id.slice(1),taken:+id.slice(1),done:true,camera:true,title:'Take '+id,items:[file('1.jpg','best','Top pick',{best:true}),file('2.jpg','best','Best shot'),file('3.jpg','best','Best shot'),file('4.mp4','boomerang','Boomerang'),file('original.mp4','original','Original video',{saved:true})],...rest}};"""
 ENGINE="""export * from './real.js';let no=null;export const stop=(on=true)=>{if(on)no?.(new Error('stopped'))};export const timings=()=>'';

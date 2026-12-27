@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
         // Reopening from Recents replays these; they have already been handled.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (BuildConfig.DEBUG && intent.getBooleanExtra("testLenses", false)) { Studio.pretend = true; filmBoth() }
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("testHang", false)) Studio.hang()
         // Any app could send this. It only opens the camera, which films nothing until its button is tapped.
         if (intent.action == RecordActivity.ACTION) toRecord = true
         intent.getStringExtra("open")?.let { Studio.send("open", JSONObject().put("id", it)) }

@@ -10,7 +10,7 @@ const M=HTMLMediaElement.prototype;M.play=function(){this._on=true;return Promis
 window.blobs=0;const make=URL.createObjectURL,drop=URL.revokeObjectURL;URL.createObjectURL=b=>{blobs++;return make.call(URL,b)};URL.revokeObjectURL=u=>{blobs--;drop.call(URL,u)};
 window.App={colours:()=>'{}',list:()=>JSON.stringify(Object.keys(F).filter(k=>k.endsWith('/take.json')).map(k=>JSON.parse(F[k]))),ready(){window._ready=1},remove(id){L.push('remove '+id);for(const k of Object.keys(F))if(k.startsWith(id+'/'))delete F[k]},
 buzz(){},record(){},recordBoth(){},hasBoth:()=>true,length:()=>15,setLength(n){L.push('length '+n)},shareReport(){L.push('report')},recording(f,use){L.push('recording '+f+' '+use)},pick(){},
-nanoStatus(c){say(c,window._nano||'none')},nanoWarm(){},nanoAsk(c){L.push('nano');say(c,'BEST: 2\\nBAD: none\\nTITLE: A cat')},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(){},ended(...a){window._ended=a},
+nanoStatus(c){say(c,window._nano||'none')},nanoWarm(){},nanoAsk(c){L.push('nano');say(c,'BEST: 2\\nBAD: none\\nTITLE: A cat')},stopping(){L.push('stopping')},working(id){L.push('working '+id)},progress(p,t){window._p=[p,t]},note(){},ended(...a){window._ended=a},
 share(id,n){L.push('share '+n)},edit(c,id,n){L.push('edit '+n);if(window._edit!=='wait')say(c,window._edit??'there')},save(c,id,n){L.push('save '+n);window._save=(got=n)=>say(c,got)},write(id,n,b,a){if(window._full||!F[id+'/take.json'])return false;F[id+'/'+n]=(a?F[id+'/'+n]:'')+atob(b);return true},
 writeMeta(id,j){if(window._full||!F[id+'/take.json'])return false;F[id+'/take.json']=j;return true},removeFiles(id,n){n.split(',').forEach(x=>delete F[id+'/'+x])},inGallery(c){say(c,{})},
 gone(c,id,n){L.push('gone '+n);const v=window._cant?null:n.split(',').filter(x=>(window._gone||[]).includes(x));window._hold?window._look=()=>say(c,v):say(c,v)}};
@@ -89,6 +89,16 @@ with sync_playwright() as p:
     js("_edit='saved'"); tap('#edit'); wait(); check('if it had to be saved first, it says so and knows',[done(),text('#toast'),text('#save')],[['02-best.jpg'],'Saved to your gallery first, so it can be edited','Saved'])
     start(at=1); js("_edit=''"); tap('#edit'); wait(); check('if that fails, it says why nothing opens',[done(),'only what’s there can be edited' in text('#toast')],[[],True])
     js("_edit='wait'"); tap('#edit'); tap('#save'); wait(); check('nothing else is saved meanwhile',[js("L.filter(x=>/^save/.test(x))"),text('#toast')],[[],'Still saving to your gallery'])
+    # A chosen or shared video is in the gallery already, so it asks before saving another copy of it.
+    edits=lambda: js("L.filter(x=>x.startsWith('edit'))")
+    start("take('a',{camera:false})",at=2); tap('#edit'); check('editing a video from the gallery asks first',[edits(),'another copy' in said()],[[],True]); no(); check('and does nothing if not',edits(),[])
+    tap('#edit'); yes(); check('or goes ahead',edits(),['edit original.mp4'])
+    start(at=2); tap('#edit'); check('a recording is just edited',edits(),['edit original.mp4'])
+    # Stop in the notification does what the page's own does, without a question, and goes on with the next.
+    start(''); arrive(NEW%'true'); js("_item()"); wait(); js("fromApp('halt',{})"); wait(400); check('Stop in the notification keeps what’s finished',[kinds('new'),meta('new').get('done'),seen('#ask')],[['best','original'],False,False])
+    start(''); arrive(NEW%'true'); js("fromApp('halt',{})"); js("L.push('nothing to stop')"); wait(400); js("fromApp('halt',{})"); check('and with nothing being made it does nothing',js("L.at(-1)")!='stopping',True)
+    start(''); arrive(NEW%'true'); js("_item()"); wait(); tap('#stop'); yes(); wait(400); check('the page’s own Stop tells Android, which steps in if the page hangs',js("L.filter(x=>x=='stopping').length"),1)
+    start(at=1)
     tap('#select'); pg.locator('#film .cell').nth(0).tap(); wait(); tap('#share'); check('or the chosen ones, and Select begins with the one on screen',sorted(js("L.at(-1)").split(' ')[1].split(',')),['01-best.jpg','02-best.jpg'])
     start(at=0); tap('#saveAll'); js("_save('01-best.jpg')"); wait(); check('only what was saved is marked',[bool(i.get('saved')) for i in meta().get('items',[])],[True,False,False]); check('and it says so','Saved 1 of' in text('#toast'),True)
 

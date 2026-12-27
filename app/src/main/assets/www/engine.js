@@ -38,8 +38,11 @@ export const pauseMaking = on => {
   if (on && !gate) gate = new Promise(r => { release = r; });
   if (!on && gate) { gate = null; release(); }
 };
+/** Says once a minute what's being made, as one clip of a long video can take many minutes without a word, and Android then thinks the page is stuck. */
+let alive = () => {}, said = 0;
+const living = progress => { let text = ''; said = performance.now(); alive = () => { said = performance.now(); if (text) progress(null, text); }; return (p, words) => { said = performance.now(); if (words) text = words; return words ? progress(p, words) : progress(p); }; };
 /** Waits out a pause. Fails if the take was stopped. */
-export const rest = async () => { if (gate) { const at = performance.now(); while (gate) await gate; spend('paused', at); } check(); };
+export const rest = async () => { if (performance.now() - said > 60_000) alive(); if (gate) { const at = performance.now(); while (gate) await gate; spend('paused', at); } check(); };
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.height)), c = canvas(img.width * k, img.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'medium'; x.drawImage(img, 0, 0, c.width, c.height); return toBlob(c, 0.82); };
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
@@ -962,7 +965,7 @@ export function applyVerdict(shots, v) {
  * there is one: { get, shift }, where `get` gives its blob. `part` is the stretch to use, as in `open`.
  */
 export async function makeTake(blob, { emit, judge, light = false, skip = [], music = true, song = () => 0, evenCalm = false, wide = null, part = null, taken = null, progress = () => {} }) {
-  await rest(); counting = null; filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
+  progress = living(progress); await rest(); counting = null; filmed = taken ? new Date(taken) : null; spent = {}; during = null; let at = performance.now();
   const keep = emit; emit = async item => { const from = performance.now(); try { return await keep(item); } finally { spend('saving', from); } };
   const src = await open(blob, part), failed = [], longest = light ? 1280 : 1920;
   if (src.duration < 0.8) throw new Error('That video is too short. Try one of at least a second.');
@@ -1057,7 +1060,7 @@ export async function grab(blob, time) {
  * `part` is the stretch the take was made from, as in `open`. A chosen moment can be anywhere in the video, so it has none.
  */
 export async function makeClip(blob, { kind, at = 0, tune = '', song = 0, size = 'usual', had = {}, shots = [], moments = null, remember = async () => {}, light = false, wide = null, part = null, taken = null, progress = () => {} }) {
-  await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
+  progress = living(progress); await rest(); filmed = taken ? new Date(taken) : null; spent = {}; during = null; counting = null;
   const src = await open(blob, part), longest = light ? 1280 : 1920;
   let from = 0.03, told = -1; const tell = p => { const all = from + (1 - from) * p; if (all - told > 0.01) progress(told = all); };
   try {
