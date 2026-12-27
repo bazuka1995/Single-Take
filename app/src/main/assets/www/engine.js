@@ -25,7 +25,7 @@ export const timings = () => {
 async function toBlob(c, q = 0.94) {
   const at = performance.now();
   try {
-    // Not the canvas's own toBlob: that waits until the page has nothing to do. While a take is made on a phone that hardly happens, and it took up to 13 s for a small picture.
+    // Not the canvas's own toBlob: that waits, for seconds, until the page has nothing to do. While a take is made on a phone that hardly happens, and a small picture took up to 13 s.
     const text = c.toDataURL('image/jpeg', q), head = 'data:image/jpeg;base64,';
     if (text.startsWith(head)) return new Blob([bytes(text.slice(head.length))], { type: 'image/jpeg' });
     return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Could not write photo')), 'image/jpeg', q));
