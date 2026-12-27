@@ -883,8 +883,8 @@ const versionTitle = (tune, size) => ({ short: 'Short highlights', long: 'Long h
 const OTHER = { calm: 'playful', playful: 'bright', bright: 'playful', lively: 'bright' };
 /** Whether the take has a version with this tune and length. */
 const isThere = (t, tune, size) => t.items.some(i => i.kind === 'highlight' && i.tune === tune && (i.size || 'usual') === size);
-/** The songs of this mood that the take has, at any length or this one. Films from before there were more have the first. */
-const songsIn = (t, tune, size) => t.items.filter(i => i.kind === 'highlight' && i.tune === tune && (!size || (i.size || 'usual') === size)).map(i => i.song || 0);
+/** The songs of this mood that the take has, at any length or this one. Films from before there were more have the first, and the oldest don't say of which mood. */
+const songsIn = (t, tune, size) => t.items.filter(i => i.kind === 'highlight' && (i.tune === tune || i.tune == null) && (!size || (i.size || 'usual') === size)).map(i => i.song || 0);
 /** Whether another version with this tune and length would have nothing new: every song is there, or there's no music. */
 const isFull = (t, tune, size) => isThere(t, tune, size) && (!tune || new Set(songsIn(t, tune, size)).size >= songsOf(tune));
 /** What's being chosen: the version it comes from, and the tune and length so far. */
