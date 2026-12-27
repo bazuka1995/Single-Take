@@ -24,9 +24,14 @@ export const timings = () => {
 };
 async function toBlob(c, q = 0.94) {
   const at = performance.now();
-  try { return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Could not write photo')), 'image/jpeg', q)); } finally { spend('writing JPEGs', at); }
+  try {
+    // Not the canvas's own toBlob: that waits until the page has nothing to do. While a take is made on a phone that hardly happens, and it took up to 13 s for a small picture.
+    const text = c.toDataURL('image/jpeg', q), head = 'data:image/jpeg;base64,';
+    if (text.startsWith(head)) return new Blob([bytes(text.slice(head.length))], { type: 'image/jpeg' });
+    return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Could not write photo')), 'image/jpeg', q));
+  } finally { spend('writing JPEGs', at); }
 }
-/** Lets the screen update. Not setTimeout, which slows right down once the app is in the background. */
+const bytes = text => { if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text); const s = atob(text), a = new Uint8Array(s.length); for (let i = 0; i < a.length; i++) a[i] = s.charCodeAt(i); return a; };
 /** Errors that end the whole take. Anything else only loses the item it happened in. */
 const ENDS = new Set(['storage', 'stopped']);
 let stopping = false;
@@ -44,6 +49,7 @@ let alive = () => {}, said = 0;
 const living = progress => { let text = ''; said = performance.now(); alive = () => { said = performance.now(); if (text) progress(null, text); }; return (p, words) => { said = performance.now(); if (words) text = words; return words ? progress(p, words) : progress(p); }; };
 /** Waits out a pause. Fails if the take was stopped. */
 export const rest = async () => { if (performance.now() - said > 60_000) alive(); if (gate) { const at = performance.now(); while (gate) await gate; spend('paused', at); } check(); };
+/** Lets the screen update. Not setTimeout, which slows right down once the app is in the background. */
 const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 const thumb = img => { const k = Math.min(1, 420 / Math.min(img.width, img.height)), c = canvas(img.width * k, img.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'medium'; x.drawImage(img, 0, 0, c.width, c.height); return toBlob(c, 0.82); };
 const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };

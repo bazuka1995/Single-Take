@@ -3,12 +3,12 @@
 One video in, a set of photos and clips out, like Samsung Camera's Single Take. The README says what it does for the
 user; this file is what you need to work on it.
 
-## State (27 Dec 2026, release v0.1.62)
+## State (27 Dec 2026, release v0.1.63)
 Working on an Android 15 emulator with a real 720p video: every kind of item is made, Save all fills the
 gallery, the share sheet opens, and a recording survives the app being closed early. The developer uses it on a Pixel 10 Pro Fold.
 
 Not tested anywhere, so suspect these first:
-- Gemini Nano's choices of the top pick. Its titles do work on the phone (Dec 2026). The emulator has no AICore, so there only `readVerdict` and a pretend reply are tested
+- whether Gemini Nano's choices of the top pick are any good. It does choose on the phone (Dec 2026, also with 60 s), and its titles work. The emulator has no AICore, so there only `readVerdict` and a pretend reply are tested
 - recording through the camera app, and choosing or sharing in a video from another app (the emulator test uses a debug-only
   `testFile` extra that skips `importVideo`)
 - the page crashing for lack of memory (`onRenderProcessGone`): the restart and the lighter second try have only been
@@ -23,7 +23,7 @@ Not tested anywhere, so suspect these first:
 - the picture in the notification, the volume buttons, *+5 s*, the ticks in the hand, two fingers on a 4K photo, and how fast the original's row of frames fills on a phone
 - pinning moments on a phone: scrubbing a 4K video, how long a batch takes, and whether what it learns makes any take better (that's only been tried with made-up numbers)
 - trimming, extra clips and other Highlights versions on a phone, and the app icon's Record shortcut from a real launcher
-- the made slow motion frames (`between.js`) on a real GPU, the heat stop on a hot phone, and what 60 s does to heat and memory
+- the made slow motion frames (`between.js`) on a real GPU, and the heat stop on a hot phone
 - the NanoDet finder, the second look at faces and the reverse clip on a phone: only tried without a real GPU
 - Highlights of a two-lens video on a phone's own encoder, now that their frames come at uneven times
 - songs 1 to 4 of each mood: made by the rules and measured, but nobody has listened to them yet, on a phone's speaker or anywhere
@@ -108,7 +108,8 @@ Not tested anywhere, so suspect these first:
 - **Steadying only helps the normal lens.** Measured on the Pixel by the twist left at 4-12 Hz: normal .070 off, .007 on; wide .072 off,
   .035-.055 on. Both of Android's ways do the same and crop the normal lens from 2.0x to 2.3x the wide one, so there's one switch and a saved
   2 counts as on. Not to be tried: steadying live. If it matters in Highlights, choose calm wide pieces first, then try the gyroscope.
-- **Two lenses film at about 28 instead of 30, and 53 instead of 60** on the Pixel; the cause isn't known. Sound and length are right.
+- **Two lenses film at about 28 instead of 30, and 53 instead of 60** on the Pixel; the cause isn't known. Sound and length are right. Every second gap is 38 ms instead of 33, from when filming starts; the preview before it is at 30.
+  Once (27 Dec, 40 C, heat 2, in bright sun, a second after steadying was switched) the wide lens gave no frames for all of 2 s (`lost 31`, `frames [36, 0]`). The normal one was saved.
   The report's "before" and "filming" lines are for finding out: rate, gaps, and how frames before a long gap differ.
 - **Free up space trusts only the gallery itself** (`freeSpace` in `app.js`, `Takes.inGallery`), never `saved` in `take.json`, as the copy may have been
   deleted since: our own row in DCIM/Single Take, same size, and it opens. Asked again just before each take. The content isn't compared. An original only goes
@@ -120,7 +121,7 @@ Not tested anywhere, so suspect these first:
   60 s). `analyse` still looks 6 times a second and the AI at 90 frames, now one every 0.67 s. In desktop Chrome a 60 s pair took no more memory than a 15 s
   one (the blobs were on disk); only reading the frames took longer.
 - **Filming stops by itself at Android's thermal status 3 (severe)**, through `stop` like the button, and doesn't start at 3 either. The listener is only
-  there from `record` to `stop` or `problem`. The report has the heat at both ends and each change. Nobody has seen yet how hot 60 s makes a phone.
+  there from `record` to `stop` or `problem`. The report has the heat at both ends and each change. 60 s of 4K with two lenses took the Pixel from 35 to 36 C, with no frames lost, and making the take worked (305 s, no longer than one of 15 s).
 - **Highlights are skipped when nothing happens** (`isCalm`): no face, person or pet, and nothing moving by itself, for a second in
   all. `ownMove` takes out the camera's own movement first. Finders can call a whole floor a zebra, hence `isAlive`.
   Movement only counts if it's more than the camera's own sweep explains (`isMoving`): walking around a room
@@ -201,6 +202,8 @@ Not tested anywhere, so suspect these first:
 - **Upright takes unfolded have the picture beside the rest** (`tall`), as people mostly film upright and it filled a third of the screen. It goes by the best shot, not the item in view, or the screen would jump while swiping.
 - ***+5 s* never goes past 60 s** (`canLonger`): that's the most that was looked at for heat and memory. The person asked for 5 rather than 15. The space is checked again for the whole length.
 - **Black and white gets its contrast from soft light** (`punch`), as a contrast filter turned a black cat into a flat shape.
+- **Pictures are written with `toDataURL`, not `toBlob`** (`toBlob` in `engine.js`): the canvas's own waits for the page to have nothing to do, which hardly happens while a take is made. In four takes on the Pixel (v0.1.53) that was
+  116 to 166 s of 239 to 305, 4 or 13 s for a thumbnail. In desktop Chrome with something moving in every frame it's 1.1 s against 0.06, and the files are the same byte for byte.
 - **Every decoded frame is copied at full size on Android** (Mediabunny's way round a Chromium bug). Copying at the clip's size saved a quarter to a third in desktop Chrome; on the Pixel it may
   be only seconds. Wait for the report's `seconds:` line, and only do it if "decoding" is large. Code pretending to be Android in the tests runs that path.
 - **`breathe` uses MessageChannel**, not setTimeout, which is slowed right down when the app is in the background.
@@ -259,7 +262,8 @@ Not tested anywhere, so suspect these first:
 - Only the original has its full sound; highlights keep theirs, the other clips are silent.
 - Crops of things and animals have had little testing. Some wheels seen squarely from the side still count as faces.
 - Highlights can still show the owner's own feet when they're sharp, as they count as a person moving.
-- Making a take took 141-158 s on the Pixel for 10-13 s of 4K, and nobody knows on what. The report's `seconds:` line says. A job's parts are in
+- Making a take took 239-305 s on the Pixel in v0.1.53 for 5 to 60 s of 4K with two lenses. Half was waiting to write pictures (see `toDataURL`); of the rest, finding and checking faces is the most, up to 74 s, then reading
+  frames. The report's `seconds:` line says. A job's parts are in
   brackets after it, with how often each happened. Our own JavaScript is about 1%.
 
 ## Testing
@@ -323,4 +327,4 @@ Only from a computer with the phone on USB (cloud sessions can't reach it). USB 
 1. Hear how it does on the Pixel: speed, picks, whether Nano's titles and choices are any good.
 2. Fix whatever that turns up from the untested list above.
 3. The wide views on the phone: how they look with people, and how much longer a take takes.
-4. Whether 60 s recordings make the phone too hot: the report has the heat before and after.
+4. Whether a take is really twice as fast now, and then the faces.

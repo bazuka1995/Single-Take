@@ -36,6 +36,8 @@ const all=['photo','highlight','slow','boomerang'];
 await make('three pins',v30,[1.23,5,9.4],all);await make('one pin at the very end',v30,[11.95],all);await make('eight, some close together',v30,[.1,.5,2,3.9,5.2,6.9,8.4,11],['highlight'],{tune:'lively',song:2});
 await make('two lenses',v28,[2,6,10],['photo','highlight'],{wide:{shift:.3,get:async()=>wide}});await make('too short for a film',short,[1,3],['photo','highlight'],{end:4});await make('a blurred moment',soft,[1.98],['photo'],{end:6});
 await make('stopped halfway',v30,[1,5,9],['photo','slow'],{when:async items=>{if(items.length===1)E.stop()}});await make('one that fails',v30,[1,5,9],['photo'],{when:async items=>{if(items.length===1&&!window._once){window._once=1;throw new Error('oops')}}});await make('some are there already',v30,[1,5],['photo','slow','boomerang'],{had:(k,p)=>k==='photo'&&p===1||k==='slow'});await make('no space',v30,[1,5],['photo','highlight'],{when:async items=>{if(items.length)throw new Error('storage')}});
+// Something moves on the screen in every frame and there's always work, as when a take is made on a phone.
+{let on=true;const spin=()=>{const t=performance.now();while(performance.now()-t<30);document.body.style.opacity=1-Math.random()/9;if(on)requestAnimationFrame(spin)};requestAnimationFrame(spin);let photos=0;await E.makePins(v30,{pins:[2,6],kinds:['photo'],emit:async r=>{photos+=r.blob.size>0&&r.blob.type==='image/jpeg'&&r.thumb.size>0}});on=false;out.push({name:'busy',items:[],photos,timings:E.timings()})}
 return out}'''
 bad=0; videos={}
 def check(name,got,want=True):
@@ -185,5 +187,6 @@ with sync_playwright() as p:
     check('eight: only the film was asked for, with its song',[(i['kind'],i['tune'],i['song'],i['title']) for i in got['eight, some close together']['items']],[('highlight','lively',2,'Your highlights')])
     check('too short for a film: only photos',[i['kind'] for i in got['too short for a film']['items']],['photo']*2); i=got['a blurred moment']['items'][0]; check('a blurred moment: the sharp frame right beside it',1.99<i['at']<2.04 or i['at'])
     check('some are there already: only the others',[[(i['kind'],i['pin']) for i in got['some are there already']['items']],got['some are there already']['last']>.7],[[('photo',5),('boomerang',1),('boomerang',5)],True]); r=got['stopped halfway']; check('stopped halfway: it ends there',[r['why'],len(r['items'])],['stopped',2]); r=got['one that fails']; check('one that fails doesn’t lose the rest',[r['why'],len(r['items']),len(r['failed'])],['',2,1]); r=got['no space']; check('no space ends it',[r['why'],len(r['items'])],['storage',1])
+    took=re.search(r'writing JPEGs ([\d.]+)',got['busy']['timings']); check('writing photos doesn’t wait for a quiet moment, as a phone has none while a take is made',[got['busy']['photos'],'Making your photos' in got['busy']['timings'],float(took[1]) if took else 0],[2,True,float(took[1]) if took and float(took[1])<1 else 0]) # Under 0.05 s isn't listed.
     b.close()
 print('all fine' if not bad else f'{bad} wrong'); sys.exit(1 if bad else 0)
